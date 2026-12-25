@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Peta Spasial Sebaran Penyakit - Kecamatan Tellulimpoe</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Leaflet.js CSS & JS via CDN -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <!-- Chart.js via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    #map {
+      background-color: #0f172a;
+      width: 100%;
+      height: 100%;
+    }
+    .custom-marker {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transform: translate(-50%, -100%);
+      cursor: pointer;
+    }
+    .custom-marker:hover .marker-pin {
+      transform: scale(1.15);
+    }
+    .marker-pin {
+      transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .pulse-ring {
+      position: absolute;
+      width: 38px;
+      height: 38px;
+      border-radius: 9999px;
+      opacity: 0.6;
+      animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+    @keyframes ping {
+      75%, 100% {
+        transform: scale(1.8);
+        opacity: 0;
+      }
+    }
+    /* Kustom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-800 h-screen flex flex-col overflow-hidden">
+
+  <!-- ==================== HEADER NAVBAR ==================== -->
+  <header class="bg-slate-900 border-b border-slate-800 text-white px-4 py-3 flex items-center justify-between shadow-lg z-30 shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center font-black text-xl shadow-md text-white">
+        🏥
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-extrabold flex items-center gap-2 tracking-tight">
+          <span>WebGIS Spasial Sebaran Penyakit</span>
+          <span class="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-semibold hidden md:inline-block">
+            Kecamatan Tellulimpoe
+          </span>
+        </h1>
+        <p class="text-[11px] text-slate-400">
+          Kabupaten Sidenreng Rappang &bull; Sistem Surveilans SKDR Terpadu
+        </p>
+      </div>
+    </div>
+
+    <!-- Tombol Kontrol Cepat di Header -->
+    <div class="flex items-center gap-2">
+      <!-- Input File Ganti Gambar Peta -->
+      <label class="cursor-pointer bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition-all shadow-xs" title="Ganti berkas gambar peta administrasi lokal Anda">
+        <span>🖼️ Ganti Gambar</span>
+        <input type="file" id="imageFileInput" accept="image/*" class="hidden" />
+      </label>
+
+      <!-- Tombol Unduh File HTML Mandiri -->
+      <button onclick="unduhFileHtml()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-2.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer" title="Unduh satu file HTML lengkap ini untuk dijalankan secara offline">
+        <span>📥 Unduh HTML</span>
+      </button>
+
+      <!-- Tombol Tambah Data Kasus -->
+      <button onclick="openModalTambahKasus()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer">
+        <span>➕ Input Kasus</span>
+      </button>
+
+      <!-- Toggle Sidebar Statistik (di Mobile) -->
+      <button onclick="toggleSidebar()" class="lg:hidden bg-slate-800 hover:bg-slate-700 text-slate-200 p-1.5 rounded-lg border border-slate-700 text-sm" title="Buka Panel Statistik">
+        📊
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT AREA ==================== -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- ==================== SISI KIRI: PETA INTERAKTIF ==================== -->
+    <main class="flex-1 flex flex-col relative h-full">
+
+      <!-- TOOLBAR FILTER & KONTROL DI ATAS PETA -->
+      <div class="bg-slate-950/90 backdrop-blur-md border-b border-slate-800 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 z-20 shrink-0 text-xs text-white">
+        <!-- Filter Penyakit & Wilayah -->
+        <div class="flex items-center flex-wrap gap-2">
+          <span class="text-slate-400 font-bold text-[11px] flex items-center gap-1">
+            🔍 Filter:
+          </span>
+
+          <!-- Dropdown Filter Penyakit -->
+          <select id="filterPenyakit" onchange="applyFilters()" class="bg-slate-800 border border-slate-700 text-white text-xs font-semibold rounded-lg px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer">
+            <option value="ALL">Semua Jenis Penyakit</option>
+            <option value="DBD">🔴 DBD (Demam Berdarah)</option>
+            <option value="Diare">🔵 Diare Akut</option>
+            <option value="ISPA">🟠 ISPA / Pneumonia</option>
+          </select>
+
+          <!-- Tombol Filter Cepat -->
+          <div class="hidden sm:flex items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-700">
+            <button type="button" onclick="setQuickPenyakitFilter('ALL')" id="btnFilterAll" class="px-2 py-1 rounded text-[10.5px] font-bold bg-emerald-700 text-white transition-all cursor-pointer">Semua</button>
+            <button type="button" onclick="setQuickPenyakitFilter('DBD')" id="btnFilterDBD" class="px-2 py-1 rounded text-[10.5px] font-bold text-rose-300 hover:bg-slate-800 transition-all cursor-pointer">🔴 DBD</button>
+            <button type="button" onclick="setQuickPenyakitFilter('Diare')" id="btnFilterDiare" class="px-2 py-1 rounded text-[10.5px] font-bold text-sky-300 hover:bg-slate-800 transition-all cursor-pointer">🔵 Diare</button>
+            <button type="button" onclick="setQuickPenyakitFilter('ISPA')" id="btnFilterISPA" class="px-2 py-1 rounded text-[10.5px] font-bold text-amber-300 hover:bg-slate-800 transition-all cursor-pointer">🟠 ISPA</button>
+          </div>
+
+          <!-- Dropdown Filter Status Kewaspadaan -->
+          <select id="filterStatus" onchange="applyFilters()" class="bg-slate-800 border border-slate-700 text-white text-xs font-semibold rounded-lg px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer">
+            <option value="ALL">Semua Status</option>
+            <option value="Siaga">🚨 Siaga / Alert KLB</option>
+            <option value="Waspada">⚠️ Waspada</option>
+            <option value="Terkendali">✅ Terkendali</option>
+          </select>
+
+          <!-- Input Cari Wilayah -->
+          <input type="text" id="searchWilayah" oninput="applyFilters()" placeholder="Cari nama desa/kelurahan..." class="bg-slate-800 border border-slate-700 text-white text-xs rounded-lg px-2.5 py-1.5 outline-none focus:ring-2 focus:ring-emerald-500 w-36 sm:w-48 placeholder-slate-400" />
+        </div>
+
+        <!-- Tombol Kontrol Peta -->
+        <div class="flex items-center gap-1.5">
+          <button onclick="resetMapView()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1 transition-all" title="Pusatkan kembali peta">
+            🎯 Reset Peta
+          </button>
+          <span id="activeMarkerCountBadge" class="bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 font-mono text-[11px] font-bold px-2 py-1 rounded-lg">
+            10 Titik Aktif
+          </span>
+        </div>
+      </div>
+
+      <!-- KANVAS PETA LEAFLET DENGAN IMAGE OVERLAY -->
+      <div id="map" class="flex-1 w-full relative"></div>
+
+      <!-- LEGENDA INTERAKTIF DI SUDUT KIRI BAWAH PETA -->
+      <div class="absolute bottom-3 left-3 z-[1000] bg-slate-900/90 backdrop-blur-md border border-slate-700 text-white rounded-xl p-3 shadow-2xl max-w-[260px] text-xs pointer-events-auto">
+        <div class="font-extrabold text-slate-200 text-xs border-b border-slate-800 pb-1.5 mb-2 flex items-center justify-between">
+          <span class="flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span>Legenda Kasus Penyakit</span>
+          </span>
+          <span class="text-[10px] text-slate-400 font-mono">SKDR</span>
+        </div>
+        <div class="space-y-1.5 text-[11px]">
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-rose-600 ring-2 ring-rose-400/50"></span>
+              <span>DBD (Demam Berdarah)</span>
+            </span>
+            <span id="legendaDbdCount" class="font-bold text-rose-400 font-mono">0</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-sky-500 ring-2 ring-sky-300/50"></span>
+              <span>Diare Akut</span>
+            </span>
+            <span id="legendaDiareCount" class="font-bold text-sky-400 font-mono">0</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-amber-500 ring-2 ring-amber-300/50"></span>
+              <span>ISPA / Pneumonia</span>
+            </span>
+            <span id="legendaIspaCount" class="font-bold text-amber-400 font-mono">0</span>
+          </div>
+        </div>
+        <div class="mt-2.5 pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
+          <span>Status:</span>
+          <span class="text-rose-400 font-bold">🚨 Siaga</span> &bull;
+          <span class="text-amber-400 font-bold">⚠️ Waspada</span> &bull;
+          <span class="text-emerald-400 font-bold">✅ Aman</span>
+        </div>
+      </div>
+
+    </main>
+
+    <!-- ==================== SISI KANAN: SIDEBAR PANEL STATISTIK ==================== -->
+    <aside id="sidebarStatistik" class="w-full lg:w-96 bg-slate-900 border-l border-slate-800 flex flex-col z-20 transition-all duration-300 absolute lg:relative inset-y-0 right-0 transform translate-x-full lg:translate-x-0 shadow-2xl overflow-y-auto">
+
+      <!-- Header Sidebar -->
+      <div class="p-4 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between sticky top-0 z-10 backdrop-blur-md">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">📊</span>
+          <h2 class="font-black text-sm text-white tracking-tight">
+            Ringkasan Statistik Penyakit
+          </h2>
+        </div>
+        <button onclick="toggleSidebar()" class="lg:hidden text-slate-400 hover:text-white p-1 text-sm font-bold">
+          ✕
+        </button>
+      </div>
+
+      <div class="p-4 space-y-4 text-white text-xs">
+
+        <!-- KARTU INDIKATOR RINGKASAN UTAMA -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 shadow-xs">
+            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Kasus</span>
+            <div id="statTotalKasus" class="text-2xl font-black text-white font-mono mt-0.5">0</div>
+            <span class="text-[10px] text-emerald-400 font-medium">Akumulasi Terdata</span>
+          </div>
+          <div class="bg-slate-800/90 border border-slate-700/80 rounded-xl p-3 shadow-xs">
+            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Titik Siaga / KLB</span>
+            <div id="statTotalSiaga" class="text-2xl font-black text-rose-400 font-mono mt-0.5">0</div>
+            <span class="text-[10px] text-rose-400 font-medium">Perlu Respon Cepat</span>
+          </div>
+        </div>
+
+        <!-- GRAFIK 1: DIAGRAM BATANG PER JENIS PENYAKIT (CHART.JS) -->
+        <div class="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 shadow-md">
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="font-bold text-xs text-slate-200">
+              Distribusi Jumlah Kasus per Penyakit
+            </h3>
+            <span class="text-[10px] text-slate-400 font-mono">Chart.js</span>
+          </div>
+          <div class="relative h-44 w-full">
+            <canvas id="diseaseBarChart"></canvas>
+          </div>
+        </div>
+
+        <!-- GRAFIK 2: PROPORSI STATUS KEWASPADAAN -->
+        <div class="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 shadow-md">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-bold text-xs text-slate-200">
+              Proporsi Status Kewaspadaan
+            </h3>
+            <span class="text-[10px] text-slate-400 font-mono">Persentase</span>
+          </div>
+          <div class="relative h-36 w-full flex items-center justify-center">
+            <canvas id="statusDoughnutChart"></canvas>
+          </div>
+        </div>
+
+        <!-- TABEL RINCIAN SEBARAN PER KELURAHAN / DESA -->
+        <div class="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 shadow-md">
+          <h3 class="font-bold text-xs text-slate-200 mb-2.5 flex items-center justify-between">
+            <span>Rincian Sebaran Wilayah</span>
+            <span class="text-[10px] text-slate-400 font-medium">Kec. Tellulimpoe</span>
+          </h3>
+          <div class="space-y-1.5 max-h-56 overflow-y-auto pr-1" id="tabelWilayahList">
+            <!-- Diisi secara otomatis oleh JavaScript -->
+          </div>
+        </div>
+
+        <!-- PANDUAN PENGGUNAAN SINGKAT -->
+        <div class="bg-emerald-950/40 border border-emerald-800/60 rounded-xl p-3 text-[11px] text-emerald-200 space-y-1">
+          <div class="font-bold flex items-center gap-1 text-emerald-300">
+            <span>💡 Petunjuk Penggunaan:</span>
+          </div>
+          <div>&bull; <strong>Klik Marker</strong> pada peta untuk melihat detail investigasi kasus.</div>
+          <div>&bull; <strong>Tombol Ganti Gambar</strong> di atas untuk memuat peta administrasi lokal Anda.</div>
+          <div>&bull; <strong>Tombol Input Kasus</strong> untuk menambahkan titik persebaran baru.</div>
+        </div>
+
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- ==================== MODAL FORM INPUT DATA KASUS BARU ==================== -->
+  <div id="modalTambahKasus" class="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center z-50 p-4 hidden animate-fade-in">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-5 text-white shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">📍</span>
+          <h3 class="font-bold text-sm text-white">Input Titik Kasus Penyakit Baru</h3>
+        </div>
+        <button onclick="closeModalTambahKasus()" class="text-slate-400 hover:text-white font-bold p-1">&times;</button>
+      </div>
+
+      <form id="formKasusBaru" onsubmit="handleSimpanKasus(event)" class="space-y-3 text-xs">
+        <div>
+          <label class="block font-bold text-slate-300 mb-1">Nama Wilayah / Kelurahan / Desa *</label>
+          <select id="inputWilayah" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-white outline-none focus:ring-2 focus:ring-emerald-500" required>
+            <option value="Kel. Arateng">Kelurahan Arateng</option>
+            <option value="Kel. Amparita">Kelurahan Amparita</option>
+            <option value="Kel. Baula">Kelurahan Baula</option>
+            <option value="Kel. Toddang Pulu">Kelurahan Toddang Pulu</option>
+            <option value="Kel. Pajalele">Kelurahan Pajalele</option>
+            <option value="Kel. Massepe">Kelurahan Massepe</option>
+            <option value="Desa Teppo">Desa Teppo</option>
+            <option value="Desa Teteaji">Desa Teteaji</option>
+            <option value="Desa Polewali">Desa Polewali</option>
+            <option value="Desa Buae">⭐ Desa Buae (Desa Tambahan)</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block font-bold text-slate-300 mb-1">Jenis Penyakit *</label>
+            <select id="inputPenyakit" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-white outline-none focus:ring-2 focus:ring-emerald-500" required>
+              <option value="DBD">DBD (Demam Berdarah)</option>
+              <option value="Diare">Diare Akut</option>
+              <option value="ISPA">ISPA / Pneumonia</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-300 mb-1">Jumlah Kasus *</label>
+            <input type="number" id="inputJumlahKasus" min="1" max="1000" value="5" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-white outline-none focus:ring-2 focus:ring-emerald-500 font-mono" required />
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-300 mb-1">Status Kewaspadaan *</label>
+          <select id="inputStatus" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-white outline-none focus:ring-2 focus:ring-emerald-500" required>
+            <option value="Siaga">🚨 Siaga / Alert KLB</option>
+            <option value="Waspada">⚠️ Waspada</option>
+            <option value="Terkendali">✅ Terkendali</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-300 mb-1">Catatan Rekomendasi / Keterangan</label>
+          <input type="text" id="inputKeterangan" placeholder="Misal: Penyelidikan epidemiologi 1x24 jam" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-white outline-none focus:ring-2 focus:ring-emerald-500 placeholder-slate-500" />
+        </div>
+
+        <div class="pt-2 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeModalTambahKasus()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg font-bold text-slate-300">
+            Batal
+          </button>
+          <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg font-bold text-white shadow-md">
+            Simpan & Plot ke Peta
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== LOGIKA JAVASCRIPT LENGKAP ==================== -->
+  <script>
+    // -------------------------------------------------------------
+    // 1. DATA DUMMY AWAL KASUS PENYAKIT (KECAMATAN TELLULIMPOE)
+    // Sesuai sistem koordinat gambar peta administrasi [y, x] (CRS.Simple)
+    // -------------------------------------------------------------
+    let dataKasusList = [
+      {
+        id: 'kasus-1',
+        wilayah: 'Kel. Arateng',
+        penyakit: 'DBD',
+        kodeIcd: 'A90 (Dengue Fever)',
+        jumlahKasus: 8,
+        status: 'Siaga',
+        posisi: [1002, 475], // Sektor utara (Kel. Arateng)
+        tanggalLapor: '08 Oktober 2026',
+        mingguEpi: 'Minggu ke-40',
+        rekomendasi: 'Penyelidikan Epidemiologi (PE) 1x24 jam & fogging fokus radius 100 meter.',
+      },
+      {
+        id: 'kasus-2',
+        wilayah: 'Kel. Amparita',
+        penyakit: 'DBD',
+        kodeIcd: 'A91 (DHF / Dengue Shock)',
+        jumlahKasus: 14,
+        status: 'Siaga',
+        posisi: [846, 439], // Tengah utara (ibukota kecamatan)
+        tanggalLapor: '07 Oktober 2026',
+        mingguEpi: 'Minggu ke-40',
+        rekomendasi: 'Pemberantasan Sarang Nyamuk (PSN 3M Plus) serentak & larvasidasi massal.',
+      },
+      {
+        id: 'kasus-3',
+        wilayah: 'Desa Polewali',
+        penyakit: 'Diare',
+        kodeIcd: 'A09 (Gastroenteritis Akut)',
+        jumlahKasus: 6,
+        status: 'Waspada',
+        posisi: [906, 645], // Sayap timur laut (Desa Polewali)
+        tanggalLapor: '06 Oktober 2026',
+        mingguEpi: 'Minggu ke-40',
+        rekomendasi: 'Klorinasi sumber air bersih & distribusi oralit di Poskesdes.',
+      },
+      {
+        id: 'kasus-4',
+        wilayah: 'Desa Teteaji',
+        penyakit: 'ISPA',
+        kodeIcd: 'J06 (Infeksi Saluran Pernapasan)',
+        jumlahKasus: 16,
+        status: 'Waspada',
+        posisi: [642, 636], // Sisi timur (Desa Teteaji)
+        tanggalLapor: '05 Oktober 2026',
+        mingguEpi: 'Minggu ke-40',
+        rekomendasi: 'Penyuluhan etika batuk dan pembagian masker bagi warga rentan.',
+      },
+      {
+        id: 'kasus-5',
+        wilayah: 'Kel. Toddang Pulu',
+        penyakit: 'Diare',
+        kodeIcd: 'A09 (Diare Akut)',
+        jumlahKasus: 4,
+        status: 'Terkendali',
+        posisi: [684, 291], // Sayap barat (Kel. Toddang Pulu)
+        tanggalLapor: '04 Oktober 2026',
+        mingguEpi: 'Minggu ke-39',
+        rekomendasi: 'Pemantauan berkala sanitasi lingkungan dan jamban keluarga sehat.',
+      },
+      {
+        id: 'kasus-6',
+        wilayah: 'Kel. Baula',
+        penyakit: 'DBD',
+        kodeIcd: 'A90 (Demam Dengue)',
+        jumlahKasus: 3,
+        status: 'Waspada',
+        posisi: [702, 461], // Bagian tengah (Kel. Baula)
+        tanggalLapor: '03 Oktober 2026',
+        mingguEpi: 'Minggu ke-39',
+        rekomendasi: 'Pemeriksaan jentik berkala (ABJ) oleh kader jumantik kelurahan.',
+      },
+      {
+        id: 'kasus-7',
+        wilayah: 'Kel. Pajalele',
+        penyakit: 'ISPA',
+        kodeIcd: 'J18 (Pneumonia Suspek)',
+        jumlahKasus: 11,
+        status: 'Waspada',
+        posisi: [588, 457], // Tengah selatan (Kel. Pajalele)
+        tanggalLapor: '02 Oktober 2026',
+        mingguEpi: 'Minggu ke-39',
+        rekomendasi: 'Skrining balita dengan batuk bukan pneumonia di posyandu.',
+      },
+      {
+        id: 'kasus-8',
+        wilayah: 'Kel. Massepe',
+        penyakit: 'Diare',
+        kodeIcd: 'A09 (Diare Dehidrasi Ringan)',
+        jumlahKasus: 9,
+        status: 'Siaga',
+        posisi: [498, 448], // Selatan tengah (Kel. Massepe)
+        tanggalLapor: '01 Oktober 2026',
+        mingguEpi: 'Minggu ke-39',
+        rekomendasi: 'Investigasi sumber air minum dan sanitasi sentra pandai besi.',
+      },
+      {
+        id: 'kasus-9',
+        wilayah: 'Desa Teppo',
+        penyakit: 'ISPA',
+        kodeIcd: 'J00 (Nasofaringitis Akut)',
+        jumlahKasus: 13,
+        status: 'Waspada',
+        posisi: [336, 475], // Area luas selatan (Desa Teppo)
+        tanggalLapor: '30 September 2026',
+        mingguEpi: 'Minggu ke-39',
+        rekomendasi: 'Penguatan logistik obat antibiotik dan sirup di Pustu Teppo.',
+      },
+      {
+        id: 'kasus-10',
+        wilayah: 'Desa Teppo',
+        penyakit: 'DBD',
+        kodeIcd: 'A90 (Demam Dengue)',
+        jumlahKasus: 2,
+        status: 'Terkendali',
+        posisi: [240, 420], // Ujung selatan daya Teppo
+        tanggalLapor: '29 September 2026',
+        mingguEpi: 'Minggu ke-39',
+        rekomendasi: 'Kewaspadaan dini musim penghujan dan gotong royong kebersihan drainase.',
+      },
+      {
+        id: 'kasus-11',
+        wilayah: 'Desa Buae',
+        penyakit: 'Diare',
+        kodeIcd: 'A09 (Gastroenteritis Akut)',
+        jumlahKasus: 5,
+        status: 'Waspada',
+        posisi: [870, 340], // Sisi barat laut (Desa Tambahan)
+        tanggalLapor: '08 Oktober 2026',
+        mingguEpi: 'Minggu ke-40',
+        rekomendasi: 'Pemeriksaan sanitasi air minum mandiri & kaporisasi sumur gali.',
+        isTambahan: true
+      }
+    ];
+
+    // Tautan Resmi Google Maps Kantor Kelurahan / Desa se-Kecamatan Tellu Limpoe
+    const TAUTAN_GOOGLE_MAPS_WILAYAH = {
+      'Kel. Baula': 'https://maps.app.goo.gl/4buAnCiBFZnPkhFH6',
+      'Kel. Amparita': 'https://maps.app.goo.gl/B95zqpYkM3K8GGey7',
+      'Kel. Arateng': 'https://maps.app.goo.gl/9E55hR68y75reWgj9',
+      'Kel. Toddang Pulu': 'https://maps.app.goo.gl/GUwmdjd8hak4K69Y7',
+      'Kel. Pajalele': 'https://maps.app.goo.gl/vfVAFhU3RLZzREH88',
+      'Kel. Massepe': 'https://maps.app.goo.gl/EGeXtY75EPNX7cSJA',
+      'Desa Teppo': 'https://maps.app.goo.gl/MQHm7Gf8f9YWuLHAA',
+      'Desa Teteaji': 'https://maps.app.goo.gl/c9MShYAXkwPiLRao8',
+      'Desa Polewali': 'https://maps.app.goo.gl/E5UFEpje3be4abdL8',
+      'Desa Buae': 'https://maps.app.goo.gl/E5UFEpje3be4abdL8',
+      'Kantor Camat Tellu Limpoe': 'https://maps.app.goo.gl/MPbECXvVCfaHZKgK9'
+    };
+
+    // Estimasi titik default kelurahan untuk input baru (Peta Referensi 896x1200)
+    const KOORDINAT_WILAYAH_DEFAULT = {
+      'Kel. Arateng': [1002, 475],
+      'Kel. Amparita': [846, 439],
+      'Kel. Baula': [702, 461],
+      'Kel. Toddang Pulu': [684, 291],
+      'Kel. Pajalele': [588, 457],
+      'Kel. Massepe': [498, 448],
+      'Desa Teppo': [336, 475],
+      'Desa Teteaji': [642, 636],
+      'Desa Polewali': [906, 645],
+      'Desa Buae': [870, 340],
+    };
+
+    // -------------------------------------------------------------
+    // 2. INISIALISASI PETA DASAR (LEAFLET.JS CRS.SIMPLE & IMAGE OVERLAY)
+    // -------------------------------------------------------------
+    const imgHeight = 1200;
+    const imgWidth = 896;
+    const mapBounds = [[0, 0], [imgHeight, imgWidth]];
+
+    // Inisialisasi Peta
+    const map = L.map('map', {
+      crs: L.CRS.Simple,
+      minZoom: -1,
+      maxZoom: 3,
+      zoomControl: false,
+      attributionControl: false
+    });
+
+    // Kontrol Zoom di sudut kanan atas
+    L.control.zoom({ position: 'topright' }).addTo(map);
+
+    // Sumber gambar peta (Menggunakan peta administrasi lokal atau fallback)
+    let currentMapImageUrl = './peta_administrasi_tellulimpoe.jpg';
+    let imageOverlayLayer = null;
+
+    function createFallbackMapSvg() {
+      const svg = `
+        <svg xmlns="http://www.w3.org/2000/svg" width="720" height="1000" viewBox="0 0 720 1000">
+          <defs>
+            <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#0b1329" />
+              <stop offset="50%" stop-color="#132338" />
+              <stop offset="100%" stop-color="#0b1329" />
+            </linearGradient>
+            <linearGradient id="polyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#064e3b" stop-opacity="0.75" />
+              <stop offset="100%" stop-color="#047857" stop-opacity="0.55" />
+            </linearGradient>
+            <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.8" stroke-dasharray="2,2"/>
+            </pattern>
+          </defs>
+          <rect width="720" height="1000" fill="url(#bgGrad)"/>
+          <rect width="720" height="1000" fill="url(#grid)"/>
+          
+          <polygon points="360,70 530,130 630,250 670,430 630,690 530,870 370,930 220,870 120,680 80,440 160,230 280,110" 
+                   fill="url(#polyGrad)" stroke="#10b981" stroke-width="3.5" stroke-dasharray="8,4" />
+          
+          <text x="360" y="45" fill="#f8fafc" font-family="sans-serif" font-weight="900" font-size="19" text-anchor="middle" letter-spacing="1">PETA ADMINISTRASI KECAMATAN TELLULIMPOE</text>
+          <text x="360" y="66" fill="#94a3b8" font-family="sans-serif" font-weight="600" font-size="11" text-anchor="middle">KABUPATEN SIDENRENG RAPPANG (LUAS: 103,19 KM²)</text>
+          
+          <text x="360" y="140" fill="#e2e8f0" font-family="sans-serif" font-weight="800" font-size="13" text-anchor="middle">KEL. ARATENG</text>
+          <text x="360" y="240" fill="#38bdf8" font-family="sans-serif" font-weight="900" font-size="14" text-anchor="middle">★ KEL. AMPARITA (IBUKOTA)</text>
+          <text x="550" y="230" fill="#e2e8f0" font-family="sans-serif" font-weight="800" font-size="13" text-anchor="middle">DESA POLEWALI</text>
+          <text x="210" y="270" fill="#c084fc" font-family="sans-serif" font-weight="800" font-size="12" text-anchor="middle">⭐ DESA BUAE (TAMBAHAN)</text>
+          <text x="200" y="380" fill="#e2e8f0" font-family="sans-serif" font-weight="800" font-size="13" text-anchor="middle">KEL. TODDANG PULU</text>
+          <text x="510" y="370" fill="#e2e8f0" font-family="sans-serif" font-weight="800" font-size="13" text-anchor="middle">DESA TETEAJI</text>
+          <text x="360" y="440" fill="#e2e8f0" font-family="sans-serif" font-weight="800" font-size="13" text-anchor="middle">KEL. BAULA</text>
+          <text x="360" y="550" fill="#e2e8f0" font-family="sans-serif" font-weight="800" font-size="13" text-anchor="middle">KEL. PAJALELE</text>
+          <text x="360" y="670" fill="#e2e8f0" font-family="sans-serif" font-weight="800" font-size="13" text-anchor="middle">KEL. MASSEPE</text>
+          <text x="360" y="810" fill="#e2e8f0" font-family="sans-serif" font-weight="800" font-size="13" text-anchor="middle">DESA TEPPO</text>
+
+          <text x="360" y="965" fill="#64748b" font-family="sans-serif" font-size="10" text-anchor="middle">Batas: Utara (Maritengngae) | Selatan (Pinrang &amp; Panca Lautang) | Barat (Watang Pulu) | Timur (Danau Sidenreng)</text>
+        </svg>
+      `;
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function pasangImageOverlay(urlGambar) {
+      if (imageOverlayLayer) {
+        map.removeLayer(imageOverlayLayer);
+      }
+      
+      const testImg = new Image();
+      testImg.onload = function() {
+        imageOverlayLayer = L.imageOverlay(urlGambar, mapBounds, {
+          opacity: 0.96,
+          interactive: true
+        }).addTo(map);
+        map.fitBounds(mapBounds);
+      };
+      testImg.onerror = function() {
+        // Gunakan peta administratif vektor SVG jika file gambar lokal belum dimuat
+        const fallbackUrl = createFallbackMapSvg();
+        imageOverlayLayer = L.imageOverlay(fallbackUrl, mapBounds, {
+          opacity: 0.96,
+          interactive: true
+        }).addTo(map);
+        map.fitBounds(mapBounds);
+      };
+      testImg.src = urlGambar;
+    }
+
+    // Pasang gambar awal
+    pasangImageOverlay(currentMapImageUrl);
+
+    // Group layer penampung seluruh marker
+    const markerLayerGroup = L.layerGroup().addTo(map);
+
+    // -------------------------------------------------------------
+    // 3. FUNGSI MEMBUAT MARKER DENGAN DESAIN MODERN
+    // -------------------------------------------------------------
+    function getPenyakitColor(penyakit) {
+      switch (penyakit) {
+        case 'DBD': return { bg: '#dc2626', border: '#fca5a5', ring: 'rgba(220, 38, 38, 0.45)', text: '#ffffff' };
+        case 'Diare': return { bg: '#0284c7', border: '#7dd3fc', ring: 'rgba(2, 132, 199, 0.45)', text: '#ffffff' };
+        case 'ISPA': return { bg: '#d97706', border: '#fcd34d', ring: 'rgba(217, 119, 6, 0.45)', text: '#ffffff' };
+        default: return { bg: '#10b981', border: '#6ee7b7', ring: 'rgba(16, 185, 129, 0.45)', text: '#ffffff' };
+      }
+    }
+
+    function getStatusBadge(status) {
+      if (status === 'Siaga') {
+        return '<span style="background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; padding: 2px 7px; border-radius: 9999px; font-weight: 800; font-size: 10px;">🚨 SIAGA (KLB)</span>';
+      } else if (status === 'Waspada') {
+        return '<span style="background: #fffbeb; color: #b45309; border: 1px solid #fde68a; padding: 2px 7px; border-radius: 9999px; font-weight: 800; font-size: 10px;">⚠️ WASPADA</span>';
+      }
+      return '<span style="background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; padding: 2px 7px; border-radius: 9999px; font-weight: 800; font-size: 10px;">✅ TERKENDALI</span>';
+    }
+
+    function createCustomMarkerIcon(item) {
+      const c = getPenyakitColor(item.penyakit);
+      const isSiaga = item.status === 'Siaga';
+
+      const iconHtml = `
+        <div class="custom-marker relative">
+          ${isSiaga ? `<div class="pulse-ring" style="background-color: ${c.ring};"></div>` : ''}
+          <div class="marker-pin" style="
+            background: ${item.isTambahan ? '#7c3aed' : c.bg};
+            border: 2px solid #ffffff;
+            color: #ffffff;
+            border-radius: 12px;
+            padding: 2.5px 8px;
+            font-size: 10.5px;
+            font-weight: 900;
+            white-space: nowrap;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+            display: flex;
+            align-items: center;
+            gap: 4.5px;
+            letter-spacing: -0.02em;
+          ">
+            <span>${item.penyakit === 'DBD' ? '🩸' : item.penyakit === 'Diare' ? '💧' : '🫁'}</span>
+            <span>${item.penyakit}: ${item.jumlahKasus}</span>
+            ${item.isTambahan ? `<span style="background: #fef08a; color: #713f12; font-size: 8px; font-weight: 900; padding: 1px 3px; border-radius: 4px; margin-left: 2px;">★ TAMBAHAN</span>` : ''}
+          </div>
+          <div style="
+            width: 0;
+            height: 0;
+            border-left: 5px solid transparent;
+            border-right: 5px solid transparent;
+            border-top: 6px solid ${item.isTambahan ? '#7c3aed' : c.bg};
+          "></div>
+        </div>
+      `;
+
+      return L.divIcon({
+        html: iconHtml,
+        className: '',
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+    }
+
+    function buildPopupContent(item) {
+      const c = getPenyakitColor(item.penyakit);
+      const googleMapsLink = TAUTAN_GOOGLE_MAPS_WILAYAH[item.wilayah] || null;
+
+      return `
+        <div style="font-family: 'Inter', sans-serif; min-width: 270px; padding: 2px; line-height: 1.45;">
+          <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; margin-bottom: 8px;">
+            <div>
+              <div style="font-weight: 900; font-size: 13.5px; color: #0f172a; display: flex; align-items: center; gap: 4px;">
+                <span>${item.wilayah}</span>
+                ${item.isTambahan ? `<span style="background: #f3e8ff; color: #7e22ce; border: 1px solid #d8b4fe; font-size: 9px; padding: 1px 5px; border-radius: 4px; font-weight: 800;">Desa Tambahan</span>` : ''}
+              </div>
+              <div style="font-size: 10px; color: #64748b; font-weight: 600;">Kecamatan Tellulimpoe &bull; Sidrap</div>
+            </div>
+            ${getStatusBadge(item.status)}
+          </div>
+
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 9px; margin-bottom: 8px; font-size: 11px;">
+            <div style="margin-bottom: 4px; display: flex; justify-content: space-between;">
+              <span style="color: #64748b;">Penyakit:</span>
+              <strong style="color: ${c.bg}; font-size: 11.5px;">${item.penyakit} (${item.kodeIcd})</strong>
+            </div>
+            <div style="margin-bottom: 4px; display: flex; justify-content: space-between;">
+              <span style="color: #64748b;">Jumlah Kasus:</span>
+              <strong style="color: #0f172a; font-size: 13px; font-family: monospace;">${item.jumlahKasus} Kasus</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; color: #64748b; font-size: 10px;">
+              <span>Periode SKDR:</span>
+              <strong>${item.mingguEpi} &bull; ${item.tanggalLapor}</strong>
+            </div>
+          </div>
+
+          <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 7px 9px; font-size: 10.5px; color: #166534; margin-bottom: 8px;">
+            <strong style="display: block; margin-bottom: 2px;">⚡ Rekomendasi Respon SKDR:</strong>
+            <span>${item.rekomendasi}</span>
+          </div>
+
+          ${googleMapsLink ? `
+            <a href="${googleMapsLink}" target="_blank" rel="noopener noreferrer" style="display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 10px; background: #0284c7; hover:background: #0369a1; color: #ffffff; border-radius: 8px; text-decoration: none; font-size: 11px; font-weight: 800; box-shadow: 0 1px 3px rgba(0,0,0,0.15);">
+              <span>📍 Buka Lokasi di Google Maps</span>
+              <span style="font-size: 10px;">↗</span>
+            </a>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------
+    // 4. RENDERING MARKER & FILTERING
+    // -------------------------------------------------------------
+    function renderMarkers(dataToRender) {
+      markerLayerGroup.clearLayers();
+
+      dataToRender.forEach(item => {
+        const icon = createCustomMarkerIcon(item);
+        const marker = L.marker(item.posisi, { icon: icon }).addTo(markerLayerGroup);
+        marker.bindPopup(buildPopupContent(item));
+      });
+
+      // Update badge jumlah aktif
+      document.getElementById('activeMarkerCountBadge').innerText = `${dataToRender.length} Titik Aktif`;
+
+      // Update Legenda Angka
+      const dbdCount = dataToRender.filter(d => d.penyakit === 'DBD').reduce((acc, c) => acc + c.jumlahKasus, 0);
+      const diareCount = dataToRender.filter(d => d.penyakit === 'Diare').reduce((acc, c) => acc + c.jumlahKasus, 0);
+      const ispaCount = dataToRender.filter(d => d.penyakit === 'ISPA').reduce((acc, c) => acc + c.jumlahKasus, 0);
+
+      document.getElementById('legendaDbdCount').innerText = `${dbdCount} kss`;
+      document.getElementById('legendaDiareCount').innerText = `${diareCount} kss`;
+      document.getElementById('legendaIspaCount').innerText = `${ispaCount} kss`;
+    }
+
+    function applyFilters() {
+      const selectedPenyakit = document.getElementById('filterPenyakit').value;
+      const selectedStatus = document.getElementById('filterStatus').value;
+      const searchKeyword = document.getElementById('searchWilayah').value.toLowerCase().trim();
+
+      const filtered = dataKasusList.filter(item => {
+        const matchPenyakit = selectedPenyakit === 'ALL' || item.penyakit === selectedPenyakit;
+        const matchStatus = selectedStatus === 'ALL' || item.status === selectedStatus;
+        const matchWilayah = !searchKeyword || item.wilayah.toLowerCase().includes(searchKeyword);
+        return matchPenyakit && matchStatus && matchWilayah;
+      });
+
+      renderMarkers(filtered);
+      updateStatisticsPanel(filtered);
+    }
+
+    function resetMapView() {
+      map.fitBounds(mapBounds);
+    }
+
+    // -------------------------------------------------------------
+    // 5. STATISTIK & GRAFIK (CHART.JS)
+    // -------------------------------------------------------------
+    let barChartInstance = null;
+    let doughnutChartInstance = null;
+
+    function initCharts() {
+      // 1. Bar Chart Kasus Penyakit
+      const ctxBar = document.getElementById('diseaseBarChart').getContext('2d');
+      barChartInstance = new Chart(ctxBar, {
+        type: 'bar',
+        data: {
+          labels: ['DBD', 'Diare', 'ISPA'],
+          datasets: [{
+            label: 'Total Kasus',
+            data: [0, 0, 0],
+            backgroundColor: ['#ef4444', '#0284c7', '#f59e0b'],
+            borderRadius: 6,
+            borderSkipped: false,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: function(context) { return ` ${context.raw} Kasus Tercatat`; }
+              }
+            }
+          },
+          scales: {
+            x: {
+              ticks: { color: '#94a3b8', font: { weight: 'bold', size: 10 } },
+              grid: { display: false }
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { color: '#94a3b8', font: { size: 9 }, stepSize: 5 },
+              grid: { color: '#334155' }
+            }
+          }
+        }
+      });
+
+      // 2. Doughnut Chart Status
+      const ctxDoughnut = document.getElementById('statusDoughnutChart').getContext('2d');
+      doughnutChartInstance = new Chart(ctxDoughnut, {
+        type: 'doughnut',
+        data: {
+          labels: ['Siaga (KLB)', 'Waspada', 'Terkendali'],
+          datasets: [{
+            data: [0, 0, 0],
+            backgroundColor: ['#ef4444', '#f59e0b', '#10b981'],
+            borderWidth: 2,
+            borderColor: '#1e293b'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '70%',
+          plugins: {
+            legend: {
+              position: 'right',
+              labels: { color: '#cbd5e1', font: { size: 10 }, boxWidth: 10, padding: 8 }
+            }
+          }
+        }
+      });
+    }
+
+    function updateStatisticsPanel(activeData) {
+      // Hitung total kasus
+      const totalKasus = activeData.reduce((acc, c) => acc + c.jumlahKasus, 0);
+      const totalSiaga = activeData.filter(c => c.status === 'Siaga').length;
+
+      document.getElementById('statTotalKasus').innerText = totalKasus;
+      document.getElementById('statTotalSiaga').innerText = totalSiaga;
+
+      // Update Bar Chart
+      const dbd = activeData.filter(d => d.penyakit === 'DBD').reduce((acc, c) => acc + c.jumlahKasus, 0);
+      const diare = activeData.filter(d => d.penyakit === 'Diare').reduce((acc, c) => acc + c.jumlahKasus, 0);
+      const ispa = activeData.filter(d => d.penyakit === 'ISPA').reduce((acc, c) => acc + c.jumlahKasus, 0);
+
+      if (barChartInstance) {
+        barChartInstance.data.datasets[0].data = [dbd, diare, ispa];
+        barChartInstance.update();
+      }
+
+      // Update Doughnut Chart
+      const countSiaga = activeData.filter(d => d.status === 'Siaga').length;
+      const countWaspada = activeData.filter(d => d.status === 'Waspada').length;
+      const countTerkendali = activeData.filter(d => d.status === 'Terkendali').length;
+
+      if (doughnutChartInstance) {
+        doughnutChartInstance.data.datasets[0].data = [countSiaga, countWaspada, countTerkendali];
+        doughnutChartInstance.update();
+      }
+
+      // Update Tabel Rincian Wilayah
+      const tabelContainer = document.getElementById('tabelWilayahList');
+      if (activeData.length === 0) {
+        tabelContainer.innerHTML = '<div class="text-center py-4 text-slate-500 text-xs">Tidak ada data sesuai filter.</div>';
+        return;
+      }
+
+      tabelContainer.innerHTML = activeData.map(item => `
+        <div onclick="focusMarker(${item.posisi[0]}, ${item.posisi[1]})" class="p-2 rounded-lg bg-slate-900/90 border border-slate-700/80 hover:border-emerald-500 cursor-pointer transition-all flex items-center justify-between">
+          <div>
+            <div class="font-bold text-slate-200 text-xs flex items-center gap-1.5">
+              <span>${item.wilayah}</span>
+              <span class="text-[9px] px-1.5 py-0.2 rounded font-black ${item.penyakit === 'DBD' ? 'bg-rose-950 text-rose-300' : item.penyakit === 'Diare' ? 'bg-sky-950 text-sky-300' : 'bg-amber-950 text-amber-300'}">
+                ${item.penyakit}
+              </span>
+            </div>
+            <div class="text-[10px] text-slate-400 mt-0.5">Status: <span class="${item.status === 'Siaga' ? 'text-rose-400 font-bold' : item.status === 'Waspada' ? 'text-amber-400 font-bold' : 'text-emerald-400'}">${item.status}</span></div>
+          </div>
+          <div class="text-right">
+            <span class="font-mono font-black text-sm text-white">${item.jumlahKasus}</span>
+            <span class="text-[9px] text-slate-400 block">kasus</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function focusMarker(y, x) {
+      map.setView([y, x], 1, { animate: true });
+    }
+
+    // -------------------------------------------------------------
+    // 6. MODAL & INTERAKSI FORM INPUT KASUS BARU
+    // -------------------------------------------------------------
+    function openModalTambahKasus() {
+      document.getElementById('modalTambahKasus').classList.remove('hidden');
+    }
+
+    function closeModalTambahKasus() {
+      document.getElementById('modalTambahKasus').classList.add('hidden');
+    }
+
+    function handleSimpanKasus(e) {
+      e.preventDefault();
+      const wilayah = document.getElementById('inputWilayah').value;
+      const penyakit = document.getElementById('inputPenyakit').value;
+      const jumlahKasus = parseInt(document.getElementById('inputJumlahKasus').value, 10);
+      const status = document.getElementById('inputStatus').value;
+      const keterangan = document.getElementById('inputKeterangan').value || 'Penyelidikan epidemiologi rutin';
+
+      // Titik dasar berdasarkan kelurahan terpilih dengan sedikit variasi acak agar tidak bertumpuk
+      const basePos = KOORDINAT_WILAYAH_DEFAULT[wilayah] || [500, 450];
+      const offsetPos = [
+        basePos[0] + (Math.random() * 20 - 10),
+        basePos[1] + (Math.random() * 20 - 10)
+      ];
+
+      const newItem = {
+        id: 'kasus-' + Date.now(),
+        wilayah: wilayah,
+        penyakit: penyakit,
+        kodeIcd: penyakit === 'DBD' ? 'A90 (DBD)' : penyakit === 'Diare' ? 'A09 (Diare Akut)' : 'J06 (ISPA)',
+        jumlahKasus: jumlahKasus,
+        status: status,
+        posisi: offsetPos,
+        tanggalLapor: '09 Oktober 2026',
+        mingguEpi: 'Minggu ke-40',
+        rekomendasi: keterangan
+      };
+
+      dataKasusList.unshift(newItem);
+      applyFilters();
+      closeModalTambahKasus();
+
+      // Pusatkan peta ke marker baru
+      map.setView(offsetPos, 1, { animate: true });
+    }
+
+    // -------------------------------------------------------------
+    // 7. INPUT GANTI GAMBAR PETA LOKAL PENGGUNA
+    // -------------------------------------------------------------
+    document.getElementById('imageFileInput').addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+          pasangImageOverlay(evt.target.result);
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+
+    // Dukungan Copypaste langsung dari clipboard (Ctrl+V / Cmd+V)
+    window.addEventListener('paste', function(e) {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf('image') !== -1) {
+          const blob = items[i].getAsFile();
+          if (blob) {
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+              pasangImageOverlay(evt.target.result);
+            };
+            reader.readAsDataURL(blob);
+            break;
+          }
+        }
+      }
+    });
+
+    // Toggle Sidebar di Layar HP
+    function toggleSidebar() {
+      const sidebar = document.getElementById('sidebarStatistik');
+      sidebar.classList.toggle('translate-x-full');
+    }
+
+    // Filter Cepat melalui tombol pil
+    function setQuickPenyakitFilter(penyakit) {
+      document.getElementById('filterPenyakit').value = penyakit;
+      ['All', 'DBD', 'Diare', 'ISPA'].forEach(p => {
+        const btn = document.getElementById('btnFilter' + p);
+        if (btn) {
+          if ((p === 'All' && penyakit === 'ALL') || p === penyakit) {
+            btn.className = 'px-2 py-1 rounded text-[10.5px] font-bold bg-emerald-700 text-white transition-all cursor-pointer shadow-xs';
+          } else {
+            btn.className = 'px-2 py-1 rounded text-[10.5px] font-bold text-slate-300 hover:bg-slate-800 transition-all cursor-pointer';
+          }
+        }
+      });
+      applyFilters();
+    }
+
+    // Fungsi Unduh File HTML Lengkap Mandiri
+    function unduhFileHtml() {
+      const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+      const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'peta-spasial-sebaran-penyakit-tellulimpoe.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // -------------------------------------------------------------
+    // 8. INISIALISASI SAAT HALAMAN SELESAI DIMUAT
+    // -------------------------------------------------------------
+    window.addEventListener('DOMContentLoaded', () => {
+      initCharts();
+      applyFilters();
+    });
+  </script>
+</body>
+</html>

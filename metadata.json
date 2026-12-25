@@ -1,0 +1,6 @@
+{
+  "name": "WEB AI SKDR Puskesmas Amparita",
+  "description": "Sistem Kewaspadaan Dini dan Respon (SKDR) Puskesmas Amparita berbasis AI untuk surveilans epidemiologi, deteksi dini KLB, pelaporan kasus, dan buletin mingguan otomatis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

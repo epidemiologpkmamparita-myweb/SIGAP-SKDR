@@ -1,0 +1,176 @@
+@import "tailwindcss";
+
+.leaflet-tooltip.village-center-tooltip {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.leaflet-tooltip.village-center-tooltip::before {
+  display: none !important;
+}
+
+/* Animasi Spasial Epidemiologi Berjalan & Berdenyut */
+@keyframes epiRipple {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes epiRadarSweep {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes epiScanLine {
+  0% {
+    top: 0%;
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 0.4;
+  }
+  100% {
+    top: 100%;
+    opacity: 0.85;
+  }
+}
+
+@keyframes epiDashFlow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+
+@keyframes epiHotspotGlow {
+  0%, 100% {
+    filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.7));
+  }
+  50% {
+    filter: drop-shadow(0 0 18px rgba(239, 68, 68, 1));
+  }
+}
+
+.animate-epi-ripple {
+  animation: epiRipple 2.4s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+}
+
+.animate-epi-ripple-fast {
+  animation: epiRipple 1.4s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+}
+
+.animate-epi-radar {
+  animation: epiRadarSweep 8s linear infinite;
+  transform-origin: center center;
+}
+
+.animate-epi-scanline {
+  animation: epiScanLine 4s ease-in-out infinite alternate;
+}
+
+.animate-epi-dashflow {
+  animation: epiDashFlow 1.6s linear infinite;
+}
+
+.animate-epi-glow {
+  animation: epiHotspotGlow 2s ease-in-out infinite;
+}
+
+/* Mobile Safe Area Inset Support for APK / iOS */
+.safe-area-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Prevent double-tap zoom delay on mobile touch targets */
+button, select, input, a {
+  touch-action: manipulation;
+}
+
+/* ============================================================================
+   SISTEM TEMA WARNA GLOBAL SKDR (BERLAKU UNTUK SEMUA TAMPILAN TAB & MODAL)
+   Mengecualikan lembar cetak A4 (.bulletin-sheet), .skdr-print-paper, dan peta Leaflet.
+   ============================================================================ */
+
+/* 1. Permukaan kartu & bingkai khusus saat cardBg / cardBorder dikustomisasi */
+.skdr-themed-app[data-skdr-custom-surface="true"] :where(main .bg-white, [role="dialog"] .bg-white):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  background-color: var(--skdr-card-bg);
+}
+
+.skdr-themed-app[data-skdr-custom-surface="true"] :where(main .border-slate-200, main .border-slate-300, main .border-slate-100, [role="dialog"] .border-slate-200):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  border-color: var(--skdr-card-border);
+}
+
+/* 2. Penyesuaian kontras teks & sub-permukaan otomatis saat menggunakan Mode Gelap / Kartu Gelap */
+.skdr-themed-app[data-skdr-dark-card="true"] :where(main .bg-slate-50, main .bg-slate-100, [role="dialog"] .bg-slate-50, [role="dialog"] .bg-slate-100):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  background-color: var(--skdr-card-subtle);
+}
+
+.skdr-themed-app[data-skdr-dark-card="true"] :where(main .bg-slate-200):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  background-color: rgba(51, 65, 85, 0.72);
+}
+
+.skdr-themed-app[data-skdr-dark-card="true"] :where(main .text-slate-950, main .text-slate-900, main .text-slate-800, main .text-slate-700, [role="dialog"] .text-slate-900, [role="dialog"] .text-slate-800, [role="dialog"] .text-slate-700):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  color: var(--skdr-card-text);
+}
+
+.skdr-themed-app[data-skdr-dark-card="true"] :where(main .text-slate-600, main .text-slate-500, main .text-slate-400, [role="dialog"] .text-slate-600, [role="dialog"] .text-slate-500):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  color: var(--skdr-card-muted);
+}
+
+.skdr-themed-app[data-skdr-dark-card="true"] :where(main input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), main select, main textarea, [role="dialog"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), [role="dialog"] select, [role="dialog"] textarea):not(.bulletin-sheet *):not(.skdr-print-paper *) {
+  background-color: rgba(15, 23, 42, 0.65);
+  border-color: var(--skdr-card-border);
+  color: var(--skdr-card-text);
+}
+
+.skdr-themed-app[data-skdr-dark-card="true"] :where(main th, main td):not(.bulletin-sheet *):not(.skdr-print-paper *) {
+  border-color: var(--skdr-card-border);
+}
+
+/* 3. Terapkan Warna Utama & Aksen pada tombol & badge primer di semua tab saat tema non-standar dipilih */
+.skdr-themed-app[data-skdr-custom-primary="true"] :where(main .bg-emerald-700, main .bg-emerald-800, main .bg-teal-700, main .bg-teal-800):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  background-color: var(--skdr-primary);
+  color: var(--skdr-primary-text);
+}
+
+.skdr-themed-app[data-skdr-custom-primary="true"] :where(main .bg-emerald-50, main .bg-teal-50):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  background-color: var(--skdr-primary-soft);
+}
+
+.skdr-themed-app[data-skdr-custom-primary="true"] :where(main .border-emerald-200, main .border-emerald-300, main .border-teal-200, main .border-teal-300):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  border-color: var(--skdr-primary-border);
+}
+
+.skdr-themed-app[data-skdr-custom-primary="true"][data-skdr-dark-card="false"] :where(main .text-emerald-700, main .text-emerald-800, main .text-teal-700, main .text-teal-800):not(.bulletin-sheet):not(.bulletin-sheet *):not(.skdr-print-paper):not(.skdr-print-paper *):not(.leaflet-container):not(.leaflet-container *) {
+  color: var(--skdr-primary);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  html, body, .skdr-themed-app {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
