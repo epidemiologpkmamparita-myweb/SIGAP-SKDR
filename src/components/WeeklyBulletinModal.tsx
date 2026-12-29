@@ -295,18 +295,27 @@ export const WeeklyBulletinModal: React.FC<WeeklyBulletinModalProps> = ({
                 </span>
               </div>
               <div className="p-3 bg-blue-50 rounded-xl border border-blue-200">
-                <span className="text-blue-800 block text-[11px] font-medium">Kepatuhan Laporan</span>
+                <span className="text-blue-800 block text-[11px] font-medium">Sebaran Kasus Wilayah</span>
                 <strong className="text-lg font-black text-blue-700 font-mono mt-0.5 block">
-                  {compliancePct}% ({reportedVillagesCount}/{totalWorkVillages} Wilayah)
+                  {reportedVillagesCount}/{totalWorkVillages} Ada Kasus
                 </strong>
                 <span className="text-[10px] text-blue-800 font-semibold">
-                  {periodCases.length === 0 ? 'Menunggu Input Data' : 'Tepat Waktu Setiap Selasa'}
+                  {periodCases.length === 0
+                    ? 'Menunggu Input Data'
+                    : Math.max(0, totalWorkVillages - reportedVillagesCount) > 0
+                    ? `100% Melapor • ${Math.max(0, totalWorkVillages - reportedVillagesCount)} Nol Kasus (Zero Report)`
+                    : '100% Melapor • Seluruh Wilayah Ada Kasus'}
                 </span>
               </div>
             </div>
 
             <p className="text-xs text-slate-700 leading-relaxed text-justify">
-              Berdasarkan rekapitulasi laporan kesehatan {getPuskesmasDisplayName(currentUser?.unit)} pada periode {periodLabel} tahun {CURRENT_YEAR}, tercatat total sebanyak <strong>{periodCases.length} warga sakit</strong> dari 24 penyakit yang berpotensi menimbulkan KLB (kejadian luar biasa / wabah). Laporan ini memisahkan <strong className="text-emerald-800">{periodNewCases.length} Kasus Baru</strong> (pencatatan rutin harian dari layanan kesehatan) dan <strong className="text-rose-800">{periodAlertCases.length} Kasus Alert</strong> (tanda peringatan dini yang wajib diperiksa petugas dalam 24 jam). Cakupan keterwakilan wilayah kerja tercatat sebesar <strong>{compliancePct}% ({reportedVillagesCount} dari {totalWorkVillages} desa/kelurahan)</strong>.
+              Berdasarkan rekapitulasi laporan kesehatan {getPuskesmasDisplayName(currentUser?.unit)} pada periode {periodLabel} tahun {CURRENT_YEAR}, tercatat total sebanyak <strong>{periodCases.length} warga sakit</strong> dari 24 penyakit yang berpotensi menimbulkan KLB (kejadian luar biasa / wabah). Laporan ini memisahkan <strong className="text-emerald-800">{periodNewCases.length} Kasus Baru</strong> (pencatatan rutin harian dari layanan kesehatan) dan <strong className="text-rose-800">{periodAlertCases.length} Kasus Alert</strong> (tanda peringatan dini yang wajib diperiksa petugas dalam 24 jam).{' '}
+              {periodCases.length > 0
+                ? Math.max(0, totalWorkVillages - reportedVillagesCount) > 0
+                  ? `Seluruh ${totalWorkVillages} desa/kelurahan telah melaporkan data: kasus ditemukan di ${reportedVillagesCount} desa/kelurahan, sementara ${Math.max(0, totalWorkVillages - reportedVillagesCount)} desa/kelurahan lainnya melaporkan nol kasus (Zero Report) pada periode ini.`
+                  : `Seluruh ${totalWorkVillages} desa/kelurahan telah melaporkan data dan seluruhnya terdapat kasus pada periode ini.`
+                : `Menunggu rekapitulasi laporan masuk dari ${totalWorkVillages} desa/kelurahan.`}
             </p>
           </div>
 
@@ -522,7 +531,7 @@ export const WeeklyBulletinModal: React.FC<WeeklyBulletinModalProps> = ({
             <div className="flex items-center gap-2">
               <span className="inline-block w-2 h-2 rounded-full bg-emerald-600"></span>
               <span>
-                Dokumen resmi terbitan otomatis SIGAP SKDR &bull; {getFormalUnitName(currentUser?.unit)}
+                Dokumen resmi terbitan otomatis SIAGA &bull; {getFormalUnitName(currentUser?.unit)}
               </span>
             </div>
             <div className="font-mono text-[11px]">

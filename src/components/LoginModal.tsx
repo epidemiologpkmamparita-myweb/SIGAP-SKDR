@@ -372,22 +372,50 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
   return (
     <div
-      className="min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-6"
+      className="relative overflow-hidden min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-6 md:p-8"
       style={{ backgroundColor: theme.canvasBg }}
     >
-      <div className="w-full max-w-md mx-auto space-y-5">
-        {/* Institution Logo — Precisely Centered */}
-        <div className="flex flex-col items-center justify-center">
+      {/* Subtle 60%-scaled epidemiology pattern watermark with 70% original color */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-repeat bg-center opacity-[0.14] grayscale-[0.3] contrast-95 mix-blend-multiply"
+        style={{
+          backgroundImage:
+            "url('/assets/aistudio/Glossy_Epidemiology_Science_Icon_Pattern_251dace8.png')",
+          backgroundSize: 'clamp(360px, 60vw, 900px) auto',
+        }}
+      />
+      {/* Soft center veil so logo typography and login card stay crisp */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0"
+        style={{
+          background: `radial-gradient(ellipse 70% 66% at 50% 50%, ${hexToRgba(
+            theme.canvasBg,
+            0.8
+          )} 0%, ${hexToRgba(theme.canvasBg, 0.26)} 58%, transparent 100%)`,
+        }}
+      />
+
+      <div className="relative z-10 w-full max-w-5xl mx-auto flex flex-col md:flex-row items-center justify-center gap-6 md:gap-9 lg:gap-14">
+        {/* Institution Logo — Trimmed for exact optical symmetry beside Auth Card */}
+        <div className="flex items-center justify-center shrink-0">
           <img
-            src="/sigap-skdr-logo.png"
-            alt="SIGAP SKDR — Sistem Informasi Gerakan Cepat Analisis Kewaspadaan Dini dan Respon"
-            className="w-72 sm:w-80 h-auto object-contain mx-auto select-none"
+            src="/siaga-logo.png"
+            alt="SIAGA — Sistem Informasi dan Analisis Pencegahan Penyakit"
+            className="w-[175px] sm:w-[200px] md:w-[240px] lg:w-[305px] h-auto object-contain select-none"
           />
         </div>
 
+        {/* Symmetrical Vertical Divider on Desktop */}
+        <div
+          className="hidden md:block w-px h-72 lg:h-80 shrink-0"
+          style={{ backgroundColor: hexToRgba(theme.primaryColor, 0.14) }}
+        />
+
         {/* Single-Elevation Auth Card */}
         <div
-          className="rounded-2xl border overflow-hidden shadow-sm"
+          className="w-full max-w-md md:w-[370px] lg:w-[430px] shrink-0 rounded-2xl border overflow-hidden shadow-sm"
           style={{
             backgroundColor: isDarkCard ? '#FFFFFF' : theme.cardBg,
             borderColor: '#E2E8F0',

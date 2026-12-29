@@ -89,7 +89,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
     const downloadUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = downloadUrl;
-    link.download = 'SIGAP SKDR.url';
+    link.download = 'SIAGA.url';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -167,13 +167,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
                 </div>
                 <div>
                   <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                    <span>Panduan Pasang APK WEB SKDR</span>
+                    <span>Panduan Pasang Aplikasi SIAGA</span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-400 text-emerald-950 uppercase tracking-wider">
                       Resmi
                     </span>
                   </h3>
                   <p className="text-xs text-emerald-200">
-                    SIGAP SKDR &bull; Beroperasi Standalone &amp; Bisa Offline
+                    SIAGA &bull; Beroperasi Standalone &amp; Bisa Offline
                   </p>
                 </div>
               </div>
@@ -259,7 +259,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
                       <span>Unduh File Pintasan Desktop (.URL) Langsung ke Laptop</span>
                     </button>
                     <p className="text-[10.5px] text-slate-600 pl-1 leading-relaxed">
-                      💡 Setelah diunduh, buka folder <strong>Downloads</strong> di laptop Anda, lalu klik dua kali pada berkas <strong>SIGAP SKDR.url</strong> (atau tarik ke Desktop). Aplikasi langsung berjalan!
+                      💡 Setelah diunduh, buka folder <strong>Downloads</strong> di laptop Anda, lalu klik dua kali pada berkas <strong>SIAGA.url</strong> (atau tarik ke Desktop). Aplikasi langsung berjalan!
                     </p>
                   </div>
 
@@ -344,7 +344,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
                           Pilih salah satu dari 2 opsi ini yang muncul di menu Anda:
                           <ul className="list-disc list-inside mt-1 space-y-1 text-slate-800">
                             <li>
-                              Opsi A: Klik <strong>&quot;Instal SIGAP SKDR...&quot;</strong>, lalu klik <strong>&quot;Instal&quot;</strong>.
+                              Opsi A: Klik <strong>&quot;Instal SIAGA...&quot;</strong>, lalu klik <strong>&quot;Instal&quot;</strong>.
                             </li>
                             <li>
                               Opsi B: Atau klik <strong>&quot;Buat pintasan...&quot; (Create shortcut...)</strong> ➔ centang kotak <strong>☑ &quot;Buka sebagai jendela&quot; (Open as window)</strong> ➔ klik <strong>&quot;Buat&quot;</strong>.
@@ -538,7 +538,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
                           Pilih &quot;Tambah ke Layar Utama (Add to Home Screen)&quot;
                         </p>
                         <p className="text-slate-600 text-[11px] mt-0.5">
-                          Ikon Aplikasi SIGAP SKDR akan langsung terpasang di layar utama iPhone Anda.
+                          Ikon Aplikasi SIAGA akan langsung terpasang di layar utama iPhone Anda.
                         </p>
                       </div>
                     </div>

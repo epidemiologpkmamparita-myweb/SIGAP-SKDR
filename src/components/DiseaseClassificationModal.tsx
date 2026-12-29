@@ -32,7 +32,6 @@ import {
   OFFICIAL_AGE_GROUPS,
   OFFICIAL_GENDERS,
 } from '../data/initialSkdrData';
-import { generateSkdrExcelTemplate } from '../utils/excelTemplate';
 import { DiseaseInfo, User } from '../types';
 import { getFormalUnitName } from '../utils/puskesmasFormatter';
 import {
@@ -484,22 +483,6 @@ export const DiseaseClassificationModal: React.FC<DiseaseClassificationModalProp
                     <span>+ Tambah Penyakit</span>
                   </button>
                 )}
-                <button
-                  id="download-excel-template-from-modal"
-                  onClick={() =>
-                    generateSkdrExcelTemplate('Kasus Baru', {
-                      unitName: getFormalUnitName(currentUser?.unit),
-                      kecamatan: currentUser?.kecamatan,
-                      kabupaten: currentUser?.kabupaten,
-                      uploaderName: currentUser?.name,
-                    })
-                  }
-                  className="px-3 py-2 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-                  title="Download Template Excel Input Data Kasus (16 Kolom)"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Template (.xlsx)</span>
-                </button>
               </div>
             </div>
 
@@ -1049,21 +1032,6 @@ export const DiseaseClassificationModal: React.FC<DiseaseClassificationModalProp
               className="px-4 py-2 bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 font-bold transition-colors cursor-pointer"
             >
               Tutup
-            </button>
-            <button
-              id="download-excel-template-footer-btn"
-              onClick={() =>
-                generateSkdrExcelTemplate('all', {
-                  unitName: getFormalUnitName(currentUser?.unit),
-                  kecamatan: currentUser?.kecamatan,
-                  kabupaten: currentUser?.kabupaten,
-                  uploaderName: currentUser?.name,
-                })
-              }
-              className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download Template Excel (16 Kolom)</span>
             </button>
           </div>
         </div>

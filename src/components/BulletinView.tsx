@@ -27,7 +27,11 @@ import {
   File,
   Loader2,
 } from 'lucide-react';
-import { exportElementsToPdf } from '../utils/pdfExport';
+import {
+  exportElementsToPdf,
+  estimatePageCountForElements,
+  PagesPerSheet,
+} from '../utils/pdfExport';
 import { SkdrCase, WeeklyAlert, User, BulletinPeriodType } from '../types';
 import { CURRENT_EPI_WEEK, CURRENT_YEAR, VILLAGES_AMPARITA } from '../data/initialSkdrData';
 import { useMasterDiseases } from '../utils/diseaseStorage';
@@ -59,7 +63,7 @@ import { BulletinEpiMap } from './BulletinEpiMap';
 import { getPuskesmasDisplayName, getFormalUnitName } from '../utils/puskesmasFormatter';
 
 export type PaperSize = 'A4' | 'F4' | 'Letter' | 'Legal';
-export type PageCountOption = 1 | 2 | 3;
+export type PageCountOption = 'auto' | 1 | 2 | 3;
 export type OrientationOption = 'portrait' | 'landscape';
 export type PreviewViewMode = 'all' | 'single';
 
@@ -173,7 +177,9 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
   const masterDiseases = useMasterDiseases();
   const masterVillages = useMasterVillages();
   const [paperSize, setPaperSize] = useState<PaperSize>('A4');
-  const [pageCount, setPageCount] = useState<PageCountOption>(2);
+  const [pageCount, setPageCount] = useState<PageCountOption>('auto');
+  const [pagesPerSheet, setPagesPerSheet] = useState<PagesPerSheet>(1);
+  const [estimatedAutoPages, setEstimatedAutoPages] = useState<number>(3);
   const [orientation, setOrientation] = useState<OrientationOption>('portrait');
   const [previewViewMode, setPreviewViewMode] = useState<PreviewViewMode>('all');
   const [activePreviewPage, setActivePreviewPage] = useState<number>(1);
@@ -409,6 +415,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
 
   const totalWorkVillagesCount = villageData.length || 9;
   const reportedWorkVillagesCount = useMemo(() => villageData.filter((v) => v.count > 0).length, [villageData]);
+  const zeroCaseVillagesCount = Math.max(0, totalWorkVillagesCount - reportedWorkVillagesCount);
   const reportingCompliancePct =
     periodCases.length === 0 ? 0 : Math.round((reportedWorkVillagesCount / totalWorkVillagesCount) * 100);
 
@@ -533,12 +540,35 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
     year: 'numeric',
   }).format(new Date());
 
+  // Hitung estimasi jumlah halaman otomatis setiap kali isi/kertas/orientasi berubah
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const nodes = Array.from(
+        sheetsContainerRef.current?.querySelectorAll<HTMLElement>('.bulletin-sheet') || []
+      );
+      if (nodes.length === 0) return;
+      const paperCfg = PAPER_CONFIGS[paperSize];
+      const est = estimatePageCountForElements(
+        nodes,
+        paperCfg.widthMm,
+        paperCfg.heightMm,
+        orientation,
+        10,
+        pagesPerSheet,
+        pageCount !== 'auto'
+      );
+      setEstimatedAutoPages(est);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [pageCount, paperSize, orientation, pagesPerSheet, zoomPercent, cases.length, periodType, previewViewMode, activePreviewPage]);
+
   const handlePrint = async () => {
     if (isExportingPdf) return;
     setIsExportingPdf(true);
     setPdfFeedback(null);
 
-    const needsTemporaryExpand = previewViewMode === 'single' && pageCount > 1;
+    const needsTemporaryExpand =
+      pageCount !== 'auto' && previewViewMode === 'single' && pageCount > 1;
     if (needsTemporaryExpand) {
       setIsExportingAllSheets(true);
     }
@@ -561,7 +591,8 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
 
       const paperCfg = PAPER_CONFIGS[paperSize];
       const safePeriod = periodType.replace(/[^a-z0-9]/gi, '_');
-      const fileName = `Buletin_SKDR_${safePeriod}_${paperSize}_${orientation}_${selectedYear}.pdf`;
+      const nupTag = pagesPerSheet > 1 ? `_${pagesPerSheet}up` : '';
+      const fileName = `Buletin_SKDR_${safePeriod}_${paperSize}_${orientation}${nupTag}_${selectedYear}.pdf`;
 
       const result = await exportElementsToPdf({
         elements: sheetNodes,
@@ -570,11 +601,19 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
         paperHeightMm: paperCfg.heightMm,
         orientation,
         marginMm: 10,
+        pagesPerSheet,
+        forceFitEachElement: pageCount !== 'auto',
       });
+
+      const orientLabel = orientation === 'portrait' ? 'Potret' : 'Lanskap';
+      const detailLabel =
+        pagesPerSheet > 1
+          ? `${result.pageCount} halaman isi → ${result.physicalSheetCount} lembar kertas ${paperSize} ${orientLabel} (${pagesPerSheet} hal/kertas)`
+          : `${result.pageCount} halaman ${paperSize} ${orientLabel}`;
 
       setPdfFeedback({
         type: 'success',
-        text: `PDF berhasil dibuat & diunduh: ${result.fileName} (${result.pageCount} halaman ${paperSize} ${orientation === 'portrait' ? 'Potret' : 'Lanskap'}).`,
+        text: `PDF berhasil dibuat & diunduh: ${result.fileName} (${detailLabel}).`,
       });
       setTimeout(() => setPdfFeedback(null), 7000);
     } catch (err: any) {
@@ -655,7 +694,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
     sheetNum: number;
     totalSheets: number;
   }> = ({ sheetNum, totalSheets }) => (
-    <div className="mt-6 pt-2 border-t border-slate-200 flex items-center justify-between text-[9.5px] text-slate-500 font-mono select-none">
+    <div data-pdf-block className="mt-6 pt-2 border-t border-slate-200 flex items-center justify-between text-[9.5px] text-slate-500 font-mono select-none">
       <div>
         Sistem Kewaspadaan Dini dan Respon (SKDR) &bull; {getPuskesmasDisplayName(currentUser?.unit)}
       </div>
@@ -668,7 +707,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
   const OfficialSignatureBlock: React.FC<{
     compact?: boolean;
   }> = ({ compact = false }) => (
-    <div className={`mt-5 pt-3 border-t border-slate-300 text-xs ${compact ? 'text-[11px]' : ''}`}>
+    <div data-pdf-block className={`mt-5 pt-3 border-t border-slate-300 text-xs ${compact ? 'text-[11px]' : ''}`}>
       <div className="flex justify-end items-start">
         <div className="text-center w-52 sm:w-64">
           <div className="text-slate-600">
@@ -738,6 +777,25 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
           }
           .sheet-preview-bar, .page-break-divider {
             display: none !important;
+          }
+          .bulletin-sheet .overflow-x-auto,
+          .bulletin-sheet .overflow-y-auto,
+          .bulletin-sheet .overflow-hidden {
+            overflow: visible !important;
+          }
+          .bulletin-sheet table {
+            width: 100% !important;
+          }
+          .bulletin-sheet thead {
+            display: table-header-group !important;
+          }
+          [data-pdf-block], tr, .recharts-wrapper {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          h2, h3, h4, [data-pdf-keep-with-next] {
+            break-after: avoid !important;
+            page-break-after: avoid !important;
           }
         }
       `}</style>
@@ -913,12 +971,14 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-slate-700">Mode Periode:</span>
-                  <div className="inline-flex flex-wrap rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
+                  <div className="inline-flex flex-wrap gap-0.5 rounded-lg border border-slate-200 p-0.5 bg-slate-100 text-xs">
                     <button
                       type="button"
                       onClick={() => setWeekRangeMode('all')}
                       className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                        weekRangeMode === 'all' ? 'bg-white shadow-2xs text-emerald-800' : 'text-slate-600'
+                        weekRangeMode === 'all'
+                          ? 'bg-emerald-700 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                       }`}
                     >
                       Semua Minggu (Akumulasi)
@@ -927,7 +987,9 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                       type="button"
                       onClick={() => setWeekRangeMode('single')}
                       className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                        weekRangeMode === 'single' ? 'bg-white shadow-2xs text-emerald-800' : 'text-slate-600'
+                        weekRangeMode === 'single'
+                          ? 'bg-emerald-700 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                       }`}
                     >
                       1 Minggu Tunggal
@@ -936,7 +998,9 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                       type="button"
                       onClick={() => setWeekRangeMode('range')}
                       className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                        weekRangeMode === 'range' ? 'bg-white shadow-2xs text-emerald-800' : 'text-slate-600'
+                        weekRangeMode === 'range'
+                          ? 'bg-emerald-700 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                       }`}
                     >
                       Rentang Antar-Minggu
@@ -955,7 +1019,11 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                     Menampilkan akumulasi seluruh <strong>{periodCases.length} kasus</strong> SKDR yang tercatat di sistem lintas minggu (W01 s/d W{maxAvailableWeek}).
                   </span>
                   <span className="font-mono font-bold text-emerald-800">
-                    {reportedWorkVillagesCount}/{totalWorkVillagesCount} Wilayah Terdata ({reportingCompliancePct}%)
+                    {periodCases.length === 0
+                      ? 'Menunggu Data'
+                      : `100% Melapor • ${reportedWorkVillagesCount} Ada Kasus${
+                          zeroCaseVillagesCount > 0 ? `, ${zeroCaseVillagesCount} Nol Kasus` : ''
+                        }`}
                   </span>
                 </div>
               ) : weekRangeMode === 'single' ? (
@@ -1220,13 +1288,15 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center flex-wrap gap-2 text-xs">
             <span className="px-3 py-1 rounded-lg bg-white border border-slate-300 font-mono font-bold text-slate-800 shadow-2xs">
-              {paperSize} &bull; {orientation === 'portrait' ? 'Potret' : 'Lanskap'} &bull; {pageCount} Lembar
+              {paperSize} &bull; {orientation === 'portrait' ? 'Potret' : 'Lanskap'} &bull;{' '}
+              {pageCount === 'auto' ? `Otomatis (~${estimatedAutoPages} Hal)` : `${pageCount} Lembar`}
+              {pagesPerSheet > 1 && ` • ${pagesPerSheet} Hal/Kertas`}
             </span>
             <span className="text-[11px] text-emerald-900 bg-emerald-100 border border-emerald-300 font-bold px-2.5 py-1 rounded-lg flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Presisi Cetak</span>
+              <span>Anti-Potong</span>
             </span>
           </div>
         </div>
@@ -1281,7 +1351,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
             </p>
           </div>
 
-          {/* 2. OPSI JUMLAH HALAMAN (1, 2, atau 3 Lembar) */}
+          {/* 2. OPSI JUMLAH HALAMAN (Otomatis, 1, 2, atau 3 Lembar) */}
           <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
@@ -1289,22 +1359,29 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                 <span>2. Jumlah Halaman:</span>
               </span>
               <span className="text-[10px] font-mono text-teal-800 font-bold bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
-                {pageCount} Lembar
+                {pageCount === 'auto' ? `Otomatis (~${estimatedAutoPages} Hal)` : `${pageCount} Lembar`}
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5">
-              {[
-                { count: 1, label: '1 Lembar', desc: 'Ringkas / Eksekutif' },
-                { count: 2, label: '2 Lembar', desc: 'Standar Surveilans' },
-                { count: 3, label: '3 Lembar', desc: 'Profil Komprehensif' },
-              ].map((opt) => (
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { count: 'auto', label: 'Otomatis', desc: 'Anti-potong sesuai isi' },
+                  { count: 1, label: '1 Lembar', desc: 'Ringkas / Eksekutif' },
+                  { count: 2, label: '2 Lembar', desc: 'Standar Surveilans' },
+                  { count: 3, label: '3 Lembar', desc: 'Profil Komprehensif' },
+                ] as { count: PageCountOption; label: string; desc: string }[]
+              ).map((opt) => (
                 <button
-                  key={opt.count}
+                  key={String(opt.count)}
                   type="button"
                   onClick={() => {
-                    setPageCount(opt.count as PageCountOption);
-                    if (activePreviewPage > opt.count) setActivePreviewPage(opt.count);
+                    setPageCount(opt.count);
+                    if (opt.count === 'auto') {
+                      setPreviewViewMode('all');
+                    } else if (activePreviewPage > opt.count) {
+                      setActivePreviewPage(opt.count);
+                    }
                   }}
                   className={`p-2 rounded-lg border text-center transition-all cursor-pointer ${
                     pageCount === opt.count
@@ -1319,9 +1396,10 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
             </div>
 
             <p className="text-[10px] text-slate-500 leading-tight">
+              {pageCount === 'auto' && 'Halaman PDF otomatis bertambah mengikuti banyaknya analisis, grafik, dan tabel sehingga tidak ada kurva/diagram yang terbelah.'}
               {pageCount === 1 && 'Edisi 1 lembar pas: Ringkasan eksekutif, top 5 kasus, alert terkini, & pengesahan.'}
               {pageCount === 2 && 'Edisi standar 2 lembar: Lembar 1 visual tren & KPI, Lembar 2 tabel rekap 24 penyakit & rekomendasi.'}
-              {pageCount === 3 && 'Edisi komprehensif 3 lembar: Lembar 1 tren visual, Lembar 2 matriks 9 desa/kelurahan, Lembar 3 log respon PE & tanda tangan.'}
+              {pageCount === 3 && 'Edisi komprehensif 3 lembar: Lembar 1 tren visual, Lembar 2 matriks desa/kelurahan, Lembar 3 log respon PE & tanda tangan.'}
             </p>
           </div>
 
@@ -1377,39 +1455,136 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
           </div>
         </div>
 
+        {/* 4. OPSI TATA LETAK PER LEMBAR KERTAS (1, 2, atau 4 Halaman per Kertas) */}
+        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <Layout className="w-3.5 h-3.5 text-amber-700" />
+              <span>4. Halaman per Kertas (Cetak Hemat / Lipat PDF):</span>
+            </span>
+            <span className="text-[10px] font-mono text-amber-900 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+              {pagesPerSheet} Hal / Kertas &bull; Est. {Math.ceil(estimatedAutoPages / pagesPerSheet)} Lembar Fisik
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {(
+              [
+                {
+                  val: 1 as PagesPerSheet,
+                  title: '1 Halaman / Kertas',
+                  desc: 'Standar resmi — paling jelas dibaca',
+                  badge: 'Normal',
+                },
+                {
+                  val: 2 as PagesPerSheet,
+                  title: '2 Halaman / Kertas',
+                  desc:
+                    orientation === 'landscape'
+                      ? 'Kiri & kanan (cocok Lanskap / lipat)'
+                      : 'Atas & bawah dalam 1 lembar',
+                  badge: 'Rekomendasi Hemat',
+                },
+                {
+                  val: 4 as PagesPerSheet,
+                  title: '4 Halaman / Kertas',
+                  desc: 'Grid 2×2 — arsip hemat kertas',
+                  badge: 'Opsional',
+                },
+              ]
+            ).map((opt) => (
+              <button
+                key={opt.val}
+                type="button"
+                onClick={() => setPagesPerSheet(opt.val)}
+                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer flex items-center gap-3 ${
+                  pagesPerSheet === opt.val
+                    ? 'border-amber-600 bg-amber-50/80 text-amber-950 font-black shadow-2xs ring-1 ring-amber-400'
+                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                {/* Mini grid icon showing physical layout */}
+                <div
+                  className={`shrink-0 rounded border border-current/60 p-0.5 gap-0.5 grid ${
+                    orientation === 'landscape' ? 'w-8 h-6' : 'w-6 h-8'
+                  } ${
+                    opt.val === 1
+                      ? 'grid-cols-1 grid-rows-1'
+                      : opt.val === 2
+                      ? orientation === 'landscape'
+                        ? 'grid-cols-2 grid-rows-1'
+                        : 'grid-cols-1 grid-rows-2'
+                      : 'grid-cols-2 grid-rows-2'
+                  }`}
+                >
+                  {Array.from({ length: opt.val }).map((_, i) => (
+                    <span key={i} className="bg-current/25 rounded-[1px]" />
+                  ))}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold flex items-center justify-between gap-1">
+                    <span className="truncate">{opt.title}</span>
+                    <span className="text-[9px] font-normal px-1.5 py-0.5 bg-white/80 border border-slate-200 rounded shrink-0">
+                      {opt.badge}
+                    </span>
+                  </div>
+                  <div className="text-[9.5px] text-slate-500 mt-0.5">{opt.desc}</div>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {pagesPerSheet === 4 && (
+            <p className="text-[10.5px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 leading-snug">
+              <strong>Catatan keterbacaan:</strong> Pada mode 4 halaman per kertas, teks tabel dan angka di grafik akan menyusut cukup kecil saat dicetak. Untuk distribusi resmi atau rapat, disarankan memakai <strong>1</strong> atau <strong>2 halaman per kertas</strong>.
+            </p>
+          )}
+        </div>
+
         {/* PRATINJAU (PREVIEW) CONTROLLER BAR */}
         <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
           {/* Mode Tampilan Preview: Semua Lembar vs Fokus Per Lembar */}
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-slate-700">Mode Pratinjau:</span>
-            <div className="inline-flex rounded-lg border border-slate-300 p-0.5 bg-white shadow-2xs">
-              <button
-                type="button"
-                onClick={() => setPreviewViewMode('all')}
-                className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                  previewViewMode === 'all'
-                    ? 'bg-slate-900 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Semua Lembar ({pageCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreviewViewMode('single')}
-                className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                  previewViewMode === 'single'
-                    ? 'bg-slate-900 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Fokus Per Lembar
-              </button>
+          {pageCount !== 'auto' ? (
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-slate-700">Mode Pratinjau:</span>
+              <div className="inline-flex rounded-lg border border-slate-300 p-0.5 bg-white shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewMode('all')}
+                  className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
+                    previewViewMode === 'all'
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Semua Lembar ({pageCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewMode('single')}
+                  className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
+                    previewViewMode === 'single'
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Fokus Per Lembar
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center gap-2 text-xs text-slate-700 font-semibold">
+              <span className="px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200 text-teal-900 font-bold">
+                Alur Otomatis Anti-Potong &bull; Est. {estimatedAutoPages} Halaman PDF
+                {pagesPerSheet > 1
+                  ? ` (${Math.ceil(estimatedAutoPages / pagesPerSheet)} Lembar Kertas)`
+                  : ''}
+              </span>
+            </div>
+          )}
 
           {/* Navigation for Single Page Mode */}
-          {previewViewMode === 'single' && (
+          {pageCount !== 'auto' && previewViewMode === 'single' && (
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -1491,20 +1666,22 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
             </div>
 
             {/* 1. KOP SURAT RESMI */}
-            <OfficialBulletinHeader currentUser={currentUser} />
+            <div data-pdf-block>
+              <OfficialBulletinHeader currentUser={currentUser} />
+            </div>
 
             {/* Sub-Header Dokumen */}
-            <div className="flex items-center justify-between text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg">
+            <div data-pdf-block className="flex items-center justify-between gap-3 text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg">
               <div className="font-black text-slate-900 uppercase tracking-wide">
                 {periodTitle} &bull; Wilayah Kerja {getPuskesmasDisplayName(currentUser?.unit)}
               </div>
-              <div className="font-mono text-slate-600 text-[10px]">
+              <div className="font-mono text-slate-600 text-[10px] text-right whitespace-nowrap shrink-0">
                 {getPeriodBadgeLabel(periodType)}
               </div>
             </div>
 
             {/* 2. 4 KARTU KPI UTAMA KONTRAS TINGGI */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div data-pdf-block className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
               <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-300">
                 <span className="text-slate-600 block text-[10px] font-semibold">Total Kasus Periode</span>
                 <strong className="text-lg font-black text-slate-900 font-mono tabular-nums mt-0.5 block">
@@ -1534,18 +1711,22 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
               </div>
 
               <div className="p-2.5 bg-blue-50 rounded-xl border border-blue-300">
-                <span className="text-blue-900 block text-[10px] font-semibold">Wilayah Melapor</span>
+                <span className="text-blue-900 block text-[10px] font-semibold">Sebaran Kasus Wilayah</span>
                 <strong className="text-lg font-black text-blue-800 font-mono tabular-nums mt-0.5 block">
-                  {reportingCompliancePct}% ({reportedWorkVillagesCount}/{totalWorkVillagesCount} Desa)
+                  {reportedWorkVillagesCount}/{totalWorkVillagesCount} Ada Kasus
                 </strong>
                 <span className="text-[9.5px] text-blue-900 font-semibold">
-                  {periodCases.length === 0 ? 'Menunggu Data' : 'Cakupan Desa/Kelurahan'}
+                  {periodCases.length === 0
+                    ? 'Menunggu Data'
+                    : zeroCaseVillagesCount > 0
+                    ? `100% Melapor • ${zeroCaseVillagesCount} Nol Kasus (Zero Report)`
+                    : '100% Melapor • Seluruh Desa Ada Kasus'}
                 </span>
               </div>
             </div>
 
             {/* 3. GRAFIK KURVA TREN RINGKAS + DIAGRAM BATANG PERBANDINGAN */}
-            <div className={`grid grid-cols-1 ${orientation === 'landscape' ? 'lg:grid-cols-2' : 'sm:grid-cols-2'} gap-3`}>
+            <div data-pdf-block className={`grid grid-cols-1 ${orientation === 'landscape' ? 'lg:grid-cols-2' : 'sm:grid-cols-2'} gap-3`}>
               {/* Kurva Tren Singkat & Arah Perubahan */}
               <div className="border border-slate-200 rounded-xl p-3 bg-white flex flex-col justify-between space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -1671,7 +1852,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
             </div>
 
             {/* 4. GRID 2 TABEL: PENYAKIT TERBANYAK & SEBARAN DESA + PENJELASAN SINGKAT */}
-            <div className={`grid grid-cols-1 ${orientation === 'landscape' ? 'lg:grid-cols-2' : 'sm:grid-cols-2'} gap-3`}>
+            <div data-pdf-block className={`grid grid-cols-1 ${orientation === 'landscape' ? 'lg:grid-cols-2' : 'sm:grid-cols-2'} gap-3`}>
               {/* Kolom Kiri: Tabel Penyakit */}
               <div className="space-y-1.5">
                 <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
@@ -1796,16 +1977,18 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
             </div>
 
             {/* Peta Administrasi Sebaran Kasus Ringkas (Semua Unit) */}
-            <BulletinEpiMap
-              cases={periodCases}
-              currentUser={currentUser}
-              villages={masterVillages}
-              periodLabel={periodTitle}
-              compact={true}
-            />
+            <div data-pdf-block>
+              <BulletinEpiMap
+                cases={periodCases}
+                currentUser={currentUser}
+                villages={masterVillages}
+                periodLabel={periodTitle}
+                compact={true}
+              />
+            </div>
 
             {/* 5. REKOMENDASI INTERVENSI KILAT UNTUK WARGA & DESA */}
-            <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
+            <div data-pdf-block className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
               <span className="font-bold text-slate-900 flex items-center gap-1.5 text-[11px]">
                 <Building2 className="w-3.5 h-3.5 text-emerald-700" />
                 <span>Ajakan &amp; Tindak Lanjut Bersama Warga:</span>
@@ -1845,20 +2028,22 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                 </div>
 
                 {/* 1. KOP SURAT RESMI */}
-                <OfficialBulletinHeader currentUser={currentUser} />
+                <div data-pdf-block>
+                  <OfficialBulletinHeader currentUser={currentUser} />
+                </div>
 
                 {/* Sub-Header Dokumen */}
-                <div className="flex items-center justify-between text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg">
+                <div data-pdf-block className="flex items-center justify-between gap-3 text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg">
                   <div className="font-black text-slate-900 uppercase tracking-wide">
                     {periodTitle} &bull; Wilayah Kerja {getPuskesmasDisplayName(currentUser?.unit)}
                   </div>
-                  <div className="font-mono text-slate-600 text-[10px]">
+                  <div className="font-mono text-slate-600 text-[10px] text-right whitespace-nowrap shrink-0">
                     {getPeriodBadgeLabel(periodType)}
                   </div>
                 </div>
 
                 {/* 2. SECTION I: RINGKASAN EKSEKUTIF */}
-                <div className="space-y-2.5">
+                <div data-pdf-block className="space-y-2.5">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-emerald-700" />
                     <span>I. Ringkasan Kondisi Kesehatan Masyarakat (SKDR)</span>
@@ -1894,12 +2079,16 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                     </div>
 
                     <div className="p-3 bg-blue-50 rounded-xl border border-blue-300">
-                      <span className="text-blue-900 block text-[10.5px] font-semibold">Keterwakilan Wilayah</span>
+                      <span className="text-blue-900 block text-[10.5px] font-semibold">Sebaran Kasus Wilayah</span>
                       <strong className="text-lg font-black text-blue-800 font-mono tabular-nums mt-0.5 block">
-                        {reportingCompliancePct}% ({reportedWorkVillagesCount}/{totalWorkVillagesCount} Desa)
+                        {reportedWorkVillagesCount}/{totalWorkVillagesCount} Ada Kasus
                       </strong>
                       <span className="text-[9.5px] text-blue-900 font-semibold">
-                        {periodCases.length === 0 ? 'Menunggu Data Periode' : 'Laporan Tepat Waktu'}
+                        {periodCases.length === 0
+                          ? 'Menunggu Data Periode'
+                          : zeroCaseVillagesCount > 0
+                          ? `100% Melapor • ${zeroCaseVillagesCount} Nol Kasus (Zero Report)`
+                          : '100% Melapor • Seluruh Desa Ada Kasus'}
                       </span>
                     </div>
                   </div>
@@ -1908,14 +2097,29 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                     Pada periode <strong>{periodTitle.toLowerCase()}</strong> di wilayah kerja {getPuskesmasDisplayName(currentUser?.unit)}, tercatat sebanyak{' '}
                     <strong>{periodCases.length} warga sakit</strong> dari 24 penyakit yang dipantau untuk mencegah KLB (kejadian luar biasa / wabah). Jumlah tersebut terdiri dari{' '}
                     <strong className="text-emerald-800">{periodNewCases.length} Kasus Baru</strong> (pencatatan rutin harian) dan{' '}
-                    <strong className="text-rose-800">{periodAlertCases.length} Kasus Alert</strong> (tanda peringatan dini yang wajib segera ditangani), yang tersebar di{' '}
-                    <strong>{reportedWorkVillagesCount} dari {totalWorkVillagesCount} desa/kelurahan ({reportingCompliancePct}%)</strong>.
+                    <strong className="text-rose-800">{periodAlertCases.length} Kasus Alert</strong> (tanda peringatan dini yang wajib segera ditangani).{' '}
+                    {periodCases.length > 0 ? (
+                      <>
+                        Seluruh <strong>{totalWorkVillagesCount} desa/kelurahan telah melaporkan data</strong>: kasus ditemukan di{' '}
+                        <strong>{reportedWorkVillagesCount} desa/kelurahan</strong>
+                        {zeroCaseVillagesCount > 0 ? (
+                          <>
+                            , sedangkan <strong>{zeroCaseVillagesCount} desa/kelurahan lainnya melaporkan nol kasus (Zero Report)</strong> pada periode ini
+                          </>
+                        ) : (
+                          ' dan seluruhnya terdapat kasus'
+                        )}
+                        .
+                      </>
+                    ) : (
+                      <>Menunggu rekapitulasi laporan masuk dari <strong>{totalWorkVillagesCount} desa/kelurahan</strong>.</>
+                    )}
                   </p>
                 </div>
 
                 {/* 3. SECTION II: SINYAL PERINGATAN DINI & TABEL NAB */}
                 <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-rose-950 border-b border-rose-300 pb-1 flex items-center justify-between">
+                  <h3 data-pdf-keep-with-next className="text-xs font-extrabold uppercase tracking-wider text-rose-950 border-b border-rose-300 pb-1 flex items-center justify-between">
                     <span className="flex items-center gap-1.5">
                       <AlertTriangle className="w-4 h-4 text-rose-700" />
                       <span>II. Sinyal Peringatan Dini (Alert) &amp; Batas Aman Mingguan (NAB)</span>
@@ -1926,14 +2130,14 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                   </h3>
 
                   {activeAlerts.length === 0 ? (
-                    <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-300 text-[11px] text-emerald-950 flex items-center gap-2">
+                    <div data-pdf-block className="p-3 bg-emerald-50 rounded-xl border border-emerald-300 text-[11px] text-emerald-950 flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span>
                         <strong>Kondisi Aman:</strong> Tidak ditemukan sinyal Alert (tanda peringatan dini) pada periode ini. Semua penyakit masih di bawah NAB (batas aman mingguan).
                       </span>
                     </div>
                   ) : (
-                    <div className="overflow-x-auto border border-rose-200 rounded-xl">
+                    <div data-pdf-block className="overflow-x-auto border border-rose-200 rounded-xl">
                       <table className="w-full text-left text-[11px]">
                         <thead className="bg-rose-50 text-rose-950 font-bold border-b border-rose-200">
                           <tr>
@@ -1970,7 +2174,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                   )}
 
                   {/* Penjelasan Singkat Tabel Alert */}
-                  <div className="p-2 rounded-lg bg-rose-50/70 border border-rose-200 text-[10px] leading-snug text-slate-800 space-y-1">
+                  <div data-pdf-block className="p-2 rounded-lg bg-rose-50/70 border border-rose-200 text-[10px] leading-snug text-slate-800 space-y-1">
                     <div>
                       <strong className="text-rose-950">Penjelasan Singkat: </strong>
                       {alertTableSummary}
@@ -1985,7 +2189,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
 
                 {/* 4. SECTION III: VISUALISASI LENGKAP (KURVA TREN, LINGKARAN, BATANG WILAYAH, DEMOGRAFI) */}
                 <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
+                  <h3 data-pdf-keep-with-next className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
                     <span className="flex items-center gap-1.5">
                       <TrendingUp className="w-4 h-4 text-emerald-700" />
                       <span>III. Grafik, Kurva Tren &amp; Diagram Kondisi Wilayah</span>
@@ -2038,11 +2242,11 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                 </div>
 
                 {/* Secondary Header for Sheet 2 */}
-                <SecondarySheetHeader sheetNum={2} totalSheets={2} />
+                <div data-pdf-block><SecondarySheetHeader sheetNum={2} totalSheets={2} /></div>
 
                 {/* 1. SECTION IV: TABEL RINCIAN PENYAKIT + PENJELASAN SINGKAT */}
                 <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
+                  <h3 data-pdf-keep-with-next className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
                     <span className="flex items-center gap-1.5">
                       <Activity className="w-4 h-4 text-emerald-700" />
                       <span>IV. Tabel Rekapitulasi Kasus Berdasarkan Jenis Penyakit</span>
@@ -2052,7 +2256,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                     </span>
                   </h3>
 
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <div data-pdf-block className="overflow-x-auto border border-slate-200 rounded-xl">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-[10.5px]">
                         <tr>
@@ -2108,7 +2312,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                   </div>
 
                   {/* Kotak Penjelasan Singkat Tabel Penyakit */}
-                  <div className="p-2.5 rounded-lg bg-emerald-50/80 border border-emerald-200 text-[10.5px] leading-snug text-slate-800">
+                  <div data-pdf-block className="p-2.5 rounded-lg bg-emerald-50/80 border border-emerald-200 text-[10.5px] leading-snug text-slate-800">
                     <strong className="text-emerald-950">Penjelasan Singkat: </strong>
                     {diseaseTableSummary}
                   </div>
@@ -2116,7 +2320,7 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
 
                 {/* 2. SECTION V: PETA & TABEL DISTRIBUSI DESA/KELURAHAN + PENJELASAN SINGKAT */}
                 <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
+                  <h3 data-pdf-keep-with-next className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
                     <span className="flex items-center gap-1.5">
                       <Users className="w-4 h-4 text-emerald-700" />
                       <span>V. Peta &amp; Tabel Sebaran Kasus per Wilayah Kerja</span>
@@ -2126,14 +2330,16 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                     </span>
                   </h3>
 
-                  <BulletinEpiMap
-                    cases={periodCases}
-                    currentUser={currentUser}
-                    villages={masterVillages}
-                    periodLabel={periodTitle}
-                  />
+                  <div data-pdf-block>
+                    <BulletinEpiMap
+                      cases={periodCases}
+                      currentUser={currentUser}
+                      villages={masterVillages}
+                      periodLabel={periodTitle}
+                    />
+                  </div>
 
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <div data-pdf-block className="overflow-x-auto border border-slate-200 rounded-xl">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-[10.5px]">
                         <tr>
@@ -2195,14 +2401,14 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
                   </div>
 
                   {/* Kotak Penjelasan Singkat Tabel Wilayah */}
-                  <div className="p-2.5 rounded-lg bg-amber-50/80 border border-amber-200 text-[10.5px] leading-snug text-slate-800">
+                  <div data-pdf-block className="p-2.5 rounded-lg bg-amber-50/80 border border-amber-200 text-[10.5px] leading-snug text-slate-800">
                     <strong className="text-amber-950">Penjelasan Singkat: </strong>
                     {villageTableSummary}
                   </div>
                 </div>
 
                 {/* 3. SECTION VI: REKOMENDASI TINDAK LANJUT OPERASIONAL */}
-                <div className="space-y-2">
+                <div data-pdf-block className="space-y-2">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center gap-1.5">
                     <Building2 className="w-4 h-4 text-emerald-700" />
                     <span>VI. Langkah Pencegahan &amp; Peran Bersama</span>
@@ -2249,471 +2455,537 @@ export const BulletinView: React.FC<BulletinViewProps> = ({
         )}
 
         {/* ------------------------------------------------------------ */}
-        {/* KASUS C: JUMLAH HALAMAN = 3 LEMBAR (KOMPREHENSIF LENGKAP)    */}
+        {/* KASUS C: JUMLAH HALAMAN = OTOMATIS (ANTI-POTONG) ATAU 3 LEMBAR */}
         {/* ------------------------------------------------------------ */}
-        {pageCount === 3 && (
-          <>
-            {/* LEMBAR 1 DARI 3: RINGKASAN EKSEKUTIF & SEMUA DIAGRAM + KURVA */}
-            {(isExportingAllSheets || previewViewMode === 'all' || activePreviewPage === 1) && (
-              <div className="bulletin-sheet bg-white rounded-xl border border-slate-200 p-5 sm:p-8 shadow-sm space-y-4 print:p-0 print:border-none print:shadow-none print:space-y-3.5">
-                <div className="sheet-preview-bar no-print -mt-1 -mx-1 mb-2 p-2 bg-slate-100 border-b border-slate-200 rounded-t-xl flex items-center justify-between text-[11px] text-slate-700 font-mono">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900 uppercase">LEMBAR KE-1 DARI 3 (PROFIL KOMPREHENSIF)</span>
-                    <span>&bull;</span>
-                    <span>{paperSize}</span>
-                    <span>&bull;</span>
-                    <span>{orientation === 'portrait' ? 'Potret' : 'Lanskap'}</span>
-                  </div>
-                  <div className="text-[10px] text-slate-600">
-                    Ringkasan Eksekutif, Kurva Tren, Diagram Lingkaran, &amp; Demografi
-                  </div>
+        {(pageCount === 'auto' || pageCount === 3) && (() => {
+          const isAuto = pageCount === 'auto';
+
+          const headerSection = (
+            <div data-pdf-block className="space-y-3">
+              <OfficialBulletinHeader currentUser={currentUser} />
+              <div className="flex items-center justify-between gap-3 text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg">
+                <div className="font-black text-slate-900 uppercase tracking-wide">
+                  {periodTitle} &bull; Wilayah Kerja {getPuskesmasDisplayName(currentUser?.unit)}
+                </div>
+                <div className="font-mono text-slate-600 text-[10px] text-right whitespace-nowrap shrink-0">
+                  {getPeriodBadgeLabel(periodType)}
+                </div>
+              </div>
+            </div>
+          );
+
+          const execSummarySection = (
+            <div data-pdf-block className="space-y-2.5">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                <span>I. Ringkasan Eksekutif &amp; Indikator Kesehatan Wilayah</span>
+              </h3>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-300">
+                  <span className="text-slate-600 block text-[10.5px] font-semibold">Total Kasus Periode</span>
+                  <strong className="text-lg font-black text-slate-900 font-mono tabular-nums mt-0.5 block">
+                    {periodCases.length} Kasus
+                  </strong>
+                  <span className="text-[9.5px] text-slate-600">24 Penyakit Potensial KLB (Wabah)</span>
                 </div>
 
-                <OfficialBulletinHeader currentUser={currentUser} />
-
-                {/* Sub-Header Dokumen */}
-                <div className="flex items-center justify-between text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg">
-                  <div className="font-black text-slate-900 uppercase tracking-wide">
-                    {periodTitle} &bull; Wilayah Kerja {getPuskesmasDisplayName(currentUser?.unit)}
-                  </div>
-                  <div className="font-mono text-slate-600 text-[10px]">
-                    {getPeriodBadgeLabel(periodType)} (Bagian 1: Analisis Visual)
-                  </div>
+                <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-300">
+                  <span className="text-emerald-900 block text-[10.5px] font-bold">1. Kasus Baru (Rutin)</span>
+                  <strong className="text-lg font-black text-emerald-800 font-mono tabular-nums mt-0.5 block">
+                    {periodNewCases.length} Kasus
+                  </strong>
+                  <span className="text-[9.5px] text-emerald-900 font-semibold">
+                    Laporan Rutin Fasyankes (W2)
+                  </span>
                 </div>
 
-                <div className="space-y-2.5">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                    <span>I. Ringkasan Eksekutif &amp; Indikator Kesehatan Wilayah</span>
-                  </h3>
+                <div className="p-3 bg-blue-50 rounded-xl border border-blue-300">
+                  <span className="text-blue-900 block text-[10.5px] font-semibold">Sebaran Kasus Wilayah</span>
+                  <strong className="text-lg font-black text-blue-800 font-mono tabular-nums mt-0.5 block">
+                    {reportedWorkVillagesCount}/{totalWorkVillagesCount} Ada Kasus
+                  </strong>
+                  <span className="text-[9.5px] text-blue-900 font-semibold">
+                    {periodCases.length === 0
+                      ? 'Menunggu Data Masuk'
+                      : zeroCaseVillagesCount > 0
+                      ? `100% Melapor • ${zeroCaseVillagesCount} Nol Kasus (Zero Report)`
+                      : '100% Melapor • Seluruh Desa Ada Kasus'}
+                  </span>
+                </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-300">
-                      <span className="text-slate-600 block text-[10.5px] font-semibold">Total Kasus Periode</span>
-                      <strong className="text-lg font-black text-slate-900 font-mono tabular-nums mt-0.5 block">
-                        {periodCases.length} Kasus
-                      </strong>
-                      <span className="text-[9.5px] text-slate-600">24 Penyakit Potensial KLB (Wabah)</span>
-                    </div>
+                <div className="p-3 bg-rose-50 rounded-xl border border-rose-300">
+                  <span className="text-rose-900 block text-[10.5px] font-bold">2. Kasus Alert (Peringatan)</span>
+                  <strong className="text-lg font-black text-rose-800 font-mono tabular-nums mt-0.5 block">
+                    {periodAlertCases.length} Kasus
+                  </strong>
+                  <span className="text-[9.5px] text-rose-900 font-semibold">
+                    {activeAlerts.length} Sinyal &bull; Periksa &lt; 24 Jam
+                  </span>
+                </div>
+              </div>
 
-                    <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-300">
-                      <span className="text-emerald-900 block text-[10.5px] font-bold">1. Kasus Baru (Rutin)</span>
-                      <strong className="text-lg font-black text-emerald-800 font-mono tabular-nums mt-0.5 block">
-                        {periodNewCases.length} Kasus
-                      </strong>
-                      <span className="text-[9.5px] text-emerald-900 font-semibold">
-                        Laporan Rutin Fasyankes (W2)
-                      </span>
-                    </div>
+              <p className="text-[11px] text-slate-700 leading-relaxed">
+                Buletin ini menyajikan laporan perkembangan penyakit di wilayah {getPuskesmasDisplayName(currentUser?.unit)} dengan bahasa yang ringkas agar mudah dipahami warga desa/kelurahan. Tercatat total{' '}
+                <strong>{periodCases.length} warga sakit</strong> ({periodNewCases.length} kasus baru rutin dan {periodAlertCases.length} kasus Alert atau tanda peringatan dini).{' '}
+                {periodCases.length > 0 ? (
+                  <>
+                    Seluruh <strong>{totalWorkVillagesCount} desa/kelurahan telah melaporkan data</strong>: kasus ditemukan di{' '}
+                    <strong>{reportedWorkVillagesCount} desa/kelurahan</strong>
+                    {zeroCaseVillagesCount > 0 ? (
+                      <>
+                        , sedangkan <strong>{zeroCaseVillagesCount} desa/kelurahan lainnya melaporkan nol kasus (Zero Report)</strong> pada periode ini
+                      </>
+                    ) : (
+                      ' dan seluruhnya terdapat kasus'
+                    )}
+                    .
+                  </>
+                ) : (
+                  <>Menunggu rekapitulasi laporan masuk dari <strong>{totalWorkVillagesCount} desa/kelurahan</strong>.</>
+                )}
+              </p>
+            </div>
+          );
 
-                    <div className="p-3 bg-blue-50 rounded-xl border border-blue-300">
-                      <span className="text-blue-900 block text-[10.5px] font-semibold">Wilayah Melapor</span>
-                      <strong className="text-lg font-black text-blue-800 font-mono tabular-nums mt-0.5 block">
-                        {reportingCompliancePct}% ({reportedWorkVillagesCount}/{totalWorkVillagesCount} Desa)
-                      </strong>
-                      <span className="text-[9.5px] text-blue-900 font-semibold">
-                        {periodCases.length === 0 ? 'Menunggu Data Masuk' : 'Cakupan Desa/Kelurahan'}
-                      </span>
-                    </div>
+          const chartsSection = (
+            <div className="space-y-2.5">
+              <h3 data-pdf-keep-with-next className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <TrendingUp className="w-4 h-4 text-emerald-700" />
+                  <span>II. Kurva Tren Mingguan, Diagram Penyakit, Wilayah &amp; Umur</span>
+                </span>
+                <span className="text-[10px] text-slate-600 font-medium">Penjelasan Lengkap</span>
+              </h3>
 
-                    <div className="p-3 bg-rose-50 rounded-xl border border-rose-300">
-                      <span className="text-rose-900 block text-[10.5px] font-bold">2. Kasus Alert (Peringatan)</span>
-                      <strong className="text-lg font-black text-rose-800 font-mono tabular-nums mt-0.5 block">
-                        {periodAlertCases.length} Kasus
-                      </strong>
-                      <span className="text-[9.5px] text-rose-900 font-semibold">
-                        {activeAlerts.length} Sinyal &bull; Periksa &lt; 24 Jam
-                      </span>
-                    </div>
+              <EpidemiologyCharts
+                trendData={trendData}
+                diseaseData={diseaseData}
+                villageData={villageData}
+                demographicData={demographicData}
+                periodLabel={periodTitle}
+                villageAlertCounts={villageAlertCounts}
+                compact={true}
+              />
+            </div>
+          );
+
+          const diseaseTableSection = (
+            <div className="space-y-2">
+              <h3 data-pdf-keep-with-next className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Activity className="w-4 h-4 text-emerald-700" />
+                  <span>III. Tabel Rekapitulasi Penyakit Potensial KLB (Wabah)</span>
+                </span>
+                <span className="text-[10px] text-slate-600 font-medium">{diseaseGrouped.length} Jenis Penyakit</span>
+              </h3>
+
+              <div data-pdf-block className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-[10.5px]">
+                    <tr>
+                      <th className="py-1.5 px-2.5">Kode</th>
+                      <th className="py-1.5 px-2.5">Nama Penyakit</th>
+                      <th className="py-1.5 px-2.5 text-center">Kategori Pantauan</th>
+                      <th className="py-1.5 px-2 text-center text-emerald-900">1. Kasus Baru</th>
+                      <th className="py-1.5 px-2 text-center text-rose-900">2. Kasus Alert</th>
+                      <th className="py-1.5 px-2.5 text-right">Total Kasus</th>
+                      <th className="py-1.5 px-2.5 text-right">Persentase (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-[11px]">
+                    {diseaseGrouped.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-5 text-center text-slate-500">
+                          Tidak ada kasus yang tercatat pada periode ini (0 kasus).
+                        </td>
+                      </tr>
+                    ) : (
+                      diseaseGrouped.map((d) => (
+                        <tr key={d.code}>
+                          <td className="py-1.5 px-2.5 font-mono font-bold text-slate-900">{d.code}</td>
+                          <td className="py-1.5 px-2.5 font-semibold text-slate-900">{d.name}</td>
+                          <td className="py-1.5 px-2.5 text-center">
+                            {d.isZero ? (
+                              <span className="px-2 py-0.5 rounded text-[9.5px] font-bold bg-rose-50 text-rose-800 border border-rose-300">
+                                Wajib Periksa (Zero Tolerance)
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded text-[9.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                                Pantau Rutin (NAB)
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-emerald-800 bg-emerald-50/40">
+                            {d.newCount}
+                          </td>
+                          <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-rose-800 bg-rose-50/40">
+                            {d.alertCount}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-bold text-slate-900">
+                            {d.count}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
+                            {periodCases.length > 0 ? ((d.count / periodCases.length) * 100).toFixed(1) : 0}%
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div data-pdf-block className="p-2.5 rounded-lg bg-emerald-50/80 border border-emerald-200 text-[10.5px] leading-snug text-slate-800">
+                <strong className="text-emerald-950">Penjelasan Singkat: </strong>
+                {diseaseTableSummary}
+              </div>
+            </div>
+          );
+
+          const villageSection = (
+            <div className="space-y-2">
+              <h3 data-pdf-keep-with-next className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-emerald-700" />
+                  <span>IV. Peta &amp; Tabel Sebaran Kasus per Wilayah</span>
+                </span>
+                <span className="text-[10px] text-slate-600 font-medium">
+                  {currentUser?.puskesmasId === 'all'
+                    ? 'Kab. Sidenreng Rappang'
+                    : currentUser?.kecamatan
+                    ? `Kecamatan ${currentUser.kecamatan}`
+                    : 'Wilayah Kerja Unit'}
+                </span>
+              </h3>
+
+              <div data-pdf-block>
+                <BulletinEpiMap
+                  cases={periodCases}
+                  currentUser={currentUser}
+                  villages={masterVillages}
+                  periodLabel={periodTitle}
+                />
+              </div>
+
+              <div data-pdf-block className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-[10.5px]">
+                    <tr>
+                      <th className="py-1.5 px-2.5">Nama Desa / Kelurahan</th>
+                      <th className="py-1.5 px-2 text-center text-emerald-900">1. Kasus Baru</th>
+                      <th className="py-1.5 px-2 text-center text-rose-900">2. Kasus Alert</th>
+                      <th className="py-1.5 px-2.5 text-right">Total Kasus</th>
+                      <th className="py-1.5 px-2.5 text-right">Kontribusi (%)</th>
+                      <th className="py-1.5 px-2.5 text-right">Status Kondisi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-[11px]">
+                    {villageRows.map((v) => {
+                      const isAlert = v.alertCount > 0;
+                      const isHigh = !isAlert && v.count > avgActiveVillageCount && v.count > 0;
+                      return (
+                        <tr key={v.village}>
+                          <td className="py-1.5 px-2.5 font-semibold text-slate-900">
+                            {v.village}
+                          </td>
+                          <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-emerald-800 bg-emerald-50/30">
+                            {v.newCount}
+                          </td>
+                          <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-rose-800 bg-rose-50/30">
+                            {v.alertCount}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-bold text-slate-900">
+                            {v.count}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
+                            {v.percentage.toFixed(1)}%
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded text-[9.5px] font-bold border ${
+                                isAlert
+                                  ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                  : isHigh
+                                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                  : v.count > 0
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              {isAlert
+                                ? 'Waspada Alert'
+                                : isHigh
+                                ? 'Perlu Pantau'
+                                : v.count > 0
+                                ? 'Terkendali'
+                                : 'Aman (0 Kasus)'}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div data-pdf-block className="p-2.5 rounded-lg bg-amber-50/80 border border-amber-200 text-[10.5px] leading-snug text-slate-800">
+                <strong className="text-amber-950">Penjelasan Singkat: </strong>
+                {villageTableSummary}
+              </div>
+            </div>
+          );
+
+          const alertSection = (
+            <div className="space-y-2">
+              <h3 data-pdf-keep-with-next className="text-xs font-extrabold uppercase tracking-wider text-rose-950 border-b border-rose-300 pb-1 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-700" />
+                  <span>V. Tabel Log Sinyal Peringatan Dini (Alert) &amp; Pemeriksaan Lapangan (PE)</span>
+                </span>
+                <span className="text-[10px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
+                  Verifikasi &lt; 24 Jam
+                </span>
+              </h3>
+
+              {activeAlerts.length === 0 ? (
+                <div data-pdf-block className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-300 text-xs text-emerald-950 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>
+                    <strong>Kondisi Aman:</strong> Tidak ada sinyal Alert (tanda peringatan dini) pada periode ini. Semua penyakit berada di bawah NAB (batas aman mingguan).
+                  </span>
+                </div>
+              ) : (
+                <div data-pdf-block className="overflow-x-auto border border-rose-200 rounded-xl">
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="bg-rose-50 text-rose-950 font-bold border-b border-rose-200">
+                      <tr>
+                        <th className="py-1.5 px-2.5">Penyakit</th>
+                        <th className="py-1.5 px-2.5">Wilayah Desa / Kelurahan</th>
+                        <th className="py-1.5 px-2 text-center">Minggu</th>
+                        <th className="py-1.5 px-2 text-center">Jumlah</th>
+                        <th className="py-1.5 px-2 text-center">NAB</th>
+                        <th className="py-1.5 px-2.5 text-right">Status PE</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-rose-100">
+                      {activeAlerts.map((alert, idx) => (
+                        <tr key={idx} className="bg-white">
+                          <td className="py-1.5 px-2.5 font-bold text-rose-950">
+                            [{alert.diseaseCode}] {explainDiseaseTerm(alert.diseaseName)}
+                          </td>
+                          <td className="py-1.5 px-2.5 font-medium text-slate-800">{alert.village}</td>
+                          <td className="py-1.5 px-2 text-center font-mono tabular-nums text-slate-700">
+                            {alert.epiWeek ? `W${alert.epiWeek < 10 ? '0' + alert.epiWeek : alert.epiWeek}` : '-'}
+                          </td>
+                          <td className="py-1.5 px-2 text-center font-mono tabular-nums font-black text-rose-800">
+                            {alert.currentCount}
+                          </td>
+                          <td className="py-1.5 px-2 text-center font-mono tabular-nums text-slate-700">
+                            {alert.thresholdNAB === 0 ? '0*' : alert.thresholdNAB}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded text-[9.5px] font-bold border ${
+                                (alert.pendingPeCount || 0) > 0
+                                  ? 'bg-rose-700 text-white border-rose-800'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              }`}
+                            >
+                              {(alert.pendingPeCount || 0) > 0
+                                ? `Perlu PE (${alert.pendingPeCount})`
+                                : 'PE Selesai'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div data-pdf-block className="p-2.5 rounded-lg bg-rose-50/80 border border-rose-200 text-[10.5px] leading-snug text-slate-800 space-y-1">
+                <div>
+                  <strong className="text-rose-950">Penjelasan Singkat: </strong>
+                  {alertTableSummary}
+                </div>
+                {activeAlerts.some((a) => a.thresholdNAB === 0) && (
+                  <div className="text-[9.5px] text-rose-900">
+                    *<strong>0 (Alert Langsung):</strong> sinyal wajib PE &lt;24 jam per kasus alert, berbeda dari garis NAB agregat mingguan pada grafik tren.
                   </div>
+                )}
+              </div>
+            </div>
+          );
 
-                  <p className="text-[11px] text-slate-700 leading-relaxed">
-                    Buletin ini menyajikan laporan perkembangan penyakit di wilayah {getPuskesmasDisplayName(currentUser?.unit)} dengan bahasa yang ringkas agar mudah dipahami warga desa/kelurahan. Tercatat keterwakilan{' '}
-                    <strong>{reportingCompliancePct}% ({reportedWorkVillagesCount} dari {totalWorkVillagesCount} desa/kelurahan)</strong>{' '}
-                    dengan total <strong>{periodCases.length} warga sakit</strong> ({periodNewCases.length} kasus baru rutin dan {periodAlertCases.length} kasus Alert atau tanda peringatan dini).
+          const recommendationsSection = (
+            <div data-pdf-block className="space-y-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-emerald-700" />
+                <span>VI. Rekomendasi Langkah Pencegahan Lintas Sektor &amp; Warga</span>
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                <div className="p-3 bg-emerald-50/50 rounded-xl border border-emerald-200 space-y-1">
+                  <span className="font-bold text-emerald-950 block text-[11px]">
+                    1. Puskesmas &amp; Tim Cepat (TGC):
+                  </span>
+                  <p className="text-slate-700 text-[10.5px] leading-snug">
+                    Melakukan PE (pemeriksaan langsung ke lokasi penderita) kurang dari 24 jam pada kasus Alert, memeriksa jentik nyamuk, serta menyiapkan obat dan pemeriksaan laboratorium.
                   </p>
                 </div>
 
-                {/* Visualisasi Lengkap + Penjelasan Tiap Grafik & Diagram */}
-                <div className="space-y-2.5">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <TrendingUp className="w-4 h-4 text-emerald-700" />
-                      <span>II. Kurva Tren Mingguan, Diagram Penyakit, Wilayah &amp; Umur</span>
-                    </span>
-                    <span className="text-[10px] text-slate-600 font-medium">Penjelasan Lengkap</span>
-                  </h3>
-
-                  <EpidemiologyCharts
-                    trendData={trendData}
-                    diseaseData={diseaseData}
-                    villageData={villageData}
-                    demographicData={demographicData}
-                    periodLabel={periodTitle}
-                    villageAlertCounts={villageAlertCounts}
-                    compact={true}
-                  />
-                </div>
-
-                <SheetFooter sheetNum={1} totalSheets={3} />
-              </div>
-            )}
-
-            {/* Separator 1 */}
-            {previewViewMode === 'all' && (
-              <div className="page-break-divider no-print py-4 flex items-center justify-center">
-                <div className="w-full border-t-2 border-dashed border-slate-300 relative flex items-center justify-center">
-                  <span className="bg-slate-100 border border-slate-300 px-3 py-1 rounded-full text-[11px] font-bold text-slate-700 flex items-center gap-1.5 shadow-2xs">
-                    <FileText className="w-3.5 h-3.5 text-slate-600" />
-                    <span>Batas Lembar Ke-1 Selesai &bull; Memasuki Lembar Ke-2</span>
+                <div className="p-3 bg-amber-50/50 rounded-xl border border-amber-200 space-y-1">
+                  <span className="font-bold text-amber-950 block text-[11px]">
+                    2. Pemerintah Desa/Kelurahan &amp; Warga:
                   </span>
+                  <p className="text-slate-700 text-[10.5px] leading-snug">
+                    Menggerakkan gotong royong 3M Plus (menguras, menutup, mendaur ulang tempat air) di RT/RW, membiasakan cuci tangan pakai sabun, dan menjaga air minum tetap higienis.
+                  </p>
+                </div>
+
+                <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-200 space-y-1">
+                  <span className="font-bold text-blue-950 block text-[11px]">
+                    3. Dinas Kesehatan ({currentUser?.kabupaten || 'Bidang P2P'}):
+                  </span>
+                  <p className="text-slate-700 text-[10.5px] leading-snug">
+                    Mendukung ketersediaan bubuk pembunuh jentik, cairan oralit, alat deteksi cepat, serta pengawasan kesehatan di perbatasan antar-kecamatan.
+                  </p>
                 </div>
               </div>
-            )}
+            </div>
+          );
 
-            {/* LEMBAR 2 DARI 3: TABEL LENGKAP PENYAKIT & TABEL DESA/KELURAHAN */}
-            {(isExportingAllSheets || previewViewMode === 'all' || activePreviewPage === 2) && (
-              <div className="bulletin-sheet bg-white rounded-xl border border-slate-200 p-5 sm:p-8 shadow-sm space-y-4 print:p-0 print:border-none print:shadow-none print:space-y-3.5">
-                <div className="sheet-preview-bar no-print -mt-1 -mx-1 mb-2 p-2 bg-slate-100 border-b border-slate-200 rounded-t-xl flex items-center justify-between text-[11px] text-slate-700 font-mono">
+          if (isAuto) {
+            return (
+              <div className="bulletin-sheet bg-white rounded-xl border border-slate-200 p-5 sm:p-8 shadow-sm space-y-5 print:p-0 print:border-none print:shadow-none print:space-y-4">
+                <div className="sheet-preview-bar no-print -mt-1 -mx-1 mb-2 p-2 bg-teal-50 border-b border-teal-200 rounded-t-xl flex flex-wrap items-center justify-between gap-2 text-[11px] text-teal-950 font-mono">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900 uppercase">LEMBAR KE-2 DARI 3 (PROFIL KOMPREHENSIF)</span>
+                    <span className="font-bold uppercase">MODE OTOMATIS (ANTI-POTONG)</span>
                     <span>&bull;</span>
                     <span>{paperSize}</span>
                     <span>&bull;</span>
                     <span>{orientation === 'portrait' ? 'Potret' : 'Lanskap'}</span>
-                  </div>
-                  <div className="text-[10px] text-slate-600">
-                    Tabel Data Penyakit &amp; Tabel Sebaran Desa/Kelurahan
-                  </div>
-                </div>
-
-                <SecondarySheetHeader sheetNum={2} totalSheets={3} />
-
-                {/* Section III: Tabel Rekapitulasi Lengkap Penyakit SKDR */}
-                <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Activity className="w-4 h-4 text-emerald-700" />
-                      <span>III. Tabel Rekapitulasi Penyakit Potensial KLB (Wabah)</span>
-                    </span>
-                    <span className="text-[10px] text-slate-600 font-medium">{diseaseGrouped.length} Jenis Penyakit</span>
-                  </h3>
-
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-[10.5px]">
-                        <tr>
-                          <th className="py-1.5 px-2.5">Kode</th>
-                          <th className="py-1.5 px-2.5">Nama Penyakit</th>
-                          <th className="py-1.5 px-2.5 text-center">Kategori Pantauan</th>
-                          <th className="py-1.5 px-2 text-center text-emerald-900">1. Kasus Baru</th>
-                          <th className="py-1.5 px-2 text-center text-rose-900">2. Kasus Alert</th>
-                          <th className="py-1.5 px-2.5 text-right">Total Kasus</th>
-                          <th className="py-1.5 px-2.5 text-right">Persentase (%)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-[11px]">
-                        {diseaseGrouped.length === 0 ? (
-                          <tr>
-                            <td colSpan={7} className="py-5 text-center text-slate-500">
-                              Tidak ada kasus yang tercatat pada periode ini (0 kasus).
-                            </td>
-                          </tr>
-                        ) : (
-                          diseaseGrouped.map((d) => (
-                            <tr key={d.code}>
-                              <td className="py-1.5 px-2.5 font-mono font-bold text-slate-900">{d.code}</td>
-                              <td className="py-1.5 px-2.5 font-semibold text-slate-900">{d.name}</td>
-                              <td className="py-1.5 px-2.5 text-center">
-                                {d.isZero ? (
-                                  <span className="px-2 py-0.5 rounded text-[9.5px] font-bold bg-rose-50 text-rose-800 border border-rose-300">
-                                    Wajib Periksa (Zero Tolerance)
-                                  </span>
-                                ) : (
-                                  <span className="px-2 py-0.5 rounded text-[9.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                                    Pantau Rutin (NAB)
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-emerald-800 bg-emerald-50/40">
-                                {d.newCount}
-                              </td>
-                              <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-rose-800 bg-rose-50/40">
-                                {d.alertCount}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-bold text-slate-900">
-                                {d.count}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
-                                {periodCases.length > 0 ? ((d.count / periodCases.length) * 100).toFixed(1) : 0}%
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Kotak Penjelasan Singkat Tabel Penyakit */}
-                  <div className="p-2.5 rounded-lg bg-emerald-50/80 border border-emerald-200 text-[10.5px] leading-snug text-slate-800">
-                    <strong className="text-emerald-950">Penjelasan Singkat: </strong>
-                    {diseaseTableSummary}
-                  </div>
-                </div>
-
-                {/* Section IV: Peta & Tabel Sebaran Desa/Kelurahan Wilayah Kerja */}
-                <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Building2 className="w-4 h-4 text-emerald-700" />
-                      <span>IV. Peta &amp; Tabel Sebaran Kasus per Wilayah</span>
-                    </span>
-                    <span className="text-[10px] text-slate-600 font-medium">
-                      {currentUser?.puskesmasId === 'all'
-                        ? 'Kab. Sidenreng Rappang'
-                        : currentUser?.kecamatan
-                        ? `Kecamatan ${currentUser.kecamatan}`
-                        : 'Wilayah Kerja Unit'}
-                    </span>
-                  </h3>
-
-                  <BulletinEpiMap
-                    cases={periodCases}
-                    currentUser={currentUser}
-                    villages={masterVillages}
-                    periodLabel={periodTitle}
-                  />
-
-                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200 text-[10.5px]">
-                        <tr>
-                          <th className="py-1.5 px-2.5">Nama Desa / Kelurahan</th>
-                          <th className="py-1.5 px-2 text-center text-emerald-900">1. Kasus Baru</th>
-                          <th className="py-1.5 px-2 text-center text-rose-900">2. Kasus Alert</th>
-                          <th className="py-1.5 px-2.5 text-right">Total Kasus</th>
-                          <th className="py-1.5 px-2.5 text-right">Kontribusi (%)</th>
-                          <th className="py-1.5 px-2.5 text-right">Status Kondisi</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-[11px]">
-                        {villageRows.map((v) => {
-                          const isAlert = v.alertCount > 0;
-                          const isHigh = !isAlert && v.count > avgActiveVillageCount && v.count > 0;
-                          return (
-                            <tr key={v.village}>
-                              <td className="py-1.5 px-2.5 font-semibold text-slate-900">
-                                {v.village}
-                              </td>
-                              <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-emerald-800 bg-emerald-50/30">
-                                {v.newCount}
-                              </td>
-                              <td className="py-1.5 px-2 text-center font-mono tabular-nums font-bold text-rose-800 bg-rose-50/30">
-                                {v.alertCount}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right font-mono tabular-nums font-bold text-slate-900">
-                                {v.count}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
-                                {v.percentage.toFixed(1)}%
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right">
-                                <span
-                                  className={`inline-block px-2 py-0.5 rounded text-[9.5px] font-bold border ${
-                                    isAlert
-                                      ? 'bg-rose-50 text-rose-800 border-rose-300'
-                                      : isHigh
-                                      ? 'bg-amber-50 text-amber-800 border-amber-300'
-                                      : v.count > 0
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                      : 'bg-slate-50 text-slate-600 border-slate-200'
-                                  }`}
-                                >
-                                  {isAlert
-                                    ? 'Waspada Alert'
-                                    : isHigh
-                                    ? 'Perlu Pantau'
-                                    : v.count > 0
-                                    ? 'Terkendali'
-                                    : 'Aman (0 Kasus)'}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Kotak Penjelasan Singkat Tabel Wilayah */}
-                  <div className="p-2.5 rounded-lg bg-amber-50/80 border border-amber-200 text-[10.5px] leading-snug text-slate-800">
-                    <strong className="text-amber-950">Penjelasan Singkat: </strong>
-                    {villageTableSummary}
-                  </div>
-                </div>
-
-                <SheetFooter sheetNum={2} totalSheets={3} />
-              </div>
-            )}
-
-            {/* Separator 2 */}
-            {previewViewMode === 'all' && (
-              <div className="page-break-divider no-print py-4 flex items-center justify-center">
-                <div className="w-full border-t-2 border-dashed border-slate-300 relative flex items-center justify-center">
-                  <span className="bg-slate-100 border border-slate-300 px-3 py-1 rounded-full text-[11px] font-bold text-slate-700 flex items-center gap-1.5 shadow-2xs">
-                    <FileText className="w-3.5 h-3.5 text-slate-600" />
-                    <span>Batas Lembar Ke-2 Selesai &bull; Memasuki Lembar Ke-3</span>
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* LEMBAR 3 DARI 3: TABEL DETAIL ALERT, REKOMENDASI WARGA, & PENGESAHAN */}
-            {(isExportingAllSheets || previewViewMode === 'all' || activePreviewPage === 3) && (
-              <div className="bulletin-sheet bg-white rounded-xl border border-slate-200 p-5 sm:p-8 shadow-sm space-y-4 print:p-0 print:border-none print:shadow-none print:space-y-3.5">
-                <div className="sheet-preview-bar no-print -mt-1 -mx-1 mb-2 p-2 bg-slate-100 border-b border-slate-200 rounded-t-xl flex items-center justify-between text-[11px] text-slate-700 font-mono">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900 uppercase">LEMBAR KE-3 DARI 3 (PROFIL KOMPREHENSIF)</span>
                     <span>&bull;</span>
-                    <span>{paperSize}</span>
-                    <span>&bull;</span>
-                    <span>{orientation === 'portrait' ? 'Potret' : 'Lanskap'}</span>
-                  </div>
-                  <div className="text-[10px] text-slate-600">
-                    Tabel Respon Cepat PE, Panduan Lintas Sektor, &amp; Pengesahan
-                  </div>
-                </div>
-
-                <SecondarySheetHeader sheetNum={3} totalSheets={3} />
-
-                {/* Section V: Tabel Sinyal Peringatan Dini & Respon PE */}
-                <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-rose-950 border-b border-rose-300 pb-1 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <AlertTriangle className="w-4 h-4 text-rose-700" />
-                      <span>V. Tabel Log Sinyal Peringatan Dini (Alert) &amp; Pemeriksaan Lapangan (PE)</span>
-                    </span>
-                    <span className="text-[10px] font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
-                      Verifikasi &lt; 24 Jam
-                    </span>
-                  </h3>
-
-                  {activeAlerts.length === 0 ? (
-                    <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-300 text-xs text-emerald-950 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                      <span>
-                        <strong>Kondisi Aman:</strong> Tidak ada sinyal Alert (tanda peringatan dini) pada periode ini. Semua penyakit berada di bawah NAB (batas aman mingguan).
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto border border-rose-200 rounded-xl">
-                      <table className="w-full text-left text-[11px]">
-                        <thead className="bg-rose-50 text-rose-950 font-bold border-b border-rose-200">
-                          <tr>
-                            <th className="py-1.5 px-2.5">Penyakit</th>
-                            <th className="py-1.5 px-2.5">Wilayah Desa / Kelurahan</th>
-                            <th className="py-1.5 px-2 text-center">Minggu</th>
-                            <th className="py-1.5 px-2 text-center">Jumlah</th>
-                            <th className="py-1.5 px-2 text-center">NAB</th>
-                            <th className="py-1.5 px-2.5 text-right">Status PE</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-rose-100">
-                          {activeAlerts.map((alert, idx) => (
-                            <tr key={idx} className="bg-white">
-                              <td className="py-1.5 px-2.5 font-bold text-rose-950">
-                                [{alert.diseaseCode}] {explainDiseaseTerm(alert.diseaseName)}
-                              </td>
-                              <td className="py-1.5 px-2.5 font-medium text-slate-800">{alert.village}</td>
-                              <td className="py-1.5 px-2 text-center font-mono tabular-nums text-slate-700">
-                                {alert.epiWeek ? `W${alert.epiWeek < 10 ? '0' + alert.epiWeek : alert.epiWeek}` : '-'}
-                              </td>
-                              <td className="py-1.5 px-2 text-center font-mono tabular-nums font-black text-rose-800">
-                                {alert.currentCount}
-                              </td>
-                              <td className="py-1.5 px-2 text-center font-mono tabular-nums text-slate-700">
-                                {alert.thresholdNAB === 0 ? '0*' : alert.thresholdNAB}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right">
-                                <span
-                                  className={`inline-block px-2 py-0.5 rounded text-[9.5px] font-bold border ${
-                                    (alert.pendingPeCount || 0) > 0
-                                      ? 'bg-rose-700 text-white border-rose-800'
-                                      : 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                  }`}
-                                >
-                                  {(alert.pendingPeCount || 0) > 0
-                                    ? `Perlu PE (${alert.pendingPeCount})`
-                                    : 'PE Selesai'}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-
-                  {/* Kotak Penjelasan Singkat Tabel Alert */}
-                  <div className="p-2.5 rounded-lg bg-rose-50/80 border border-rose-200 text-[10.5px] leading-snug text-slate-800 space-y-1">
-                    <div>
-                      <strong className="text-rose-950">Penjelasan Singkat: </strong>
-                      {alertTableSummary}
-                    </div>
-                    {activeAlerts.some((a) => a.thresholdNAB === 0) && (
-                      <div className="text-[9.5px] text-rose-900">
-                        *<strong>0 (Alert Langsung):</strong> sinyal wajib PE &lt;24 jam per kasus alert, berbeda dari garis NAB agregat mingguan pada grafik tren.
-                      </div>
+                    <span>Est. {estimatedAutoPages} Halaman PDF</span>
+                    {pagesPerSheet > 1 && (
+                      <span>({Math.ceil(estimatedAutoPages / pagesPerSheet)} Lembar Kertas, {pagesPerSheet} Hal/Kertas)</span>
                     )}
                   </div>
-                </div>
-
-                {/* Section VI: Rekomendasi Tindak Lanjut Lintas Sektor */}
-                <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 flex items-center gap-1.5">
-                    <Building2 className="w-4 h-4 text-emerald-700" />
-                    <span>VI. Rekomendasi Langkah Pencegahan Lintas Sektor &amp; Warga</span>
-                  </h3>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-                    <div className="p-3 bg-emerald-50/50 rounded-xl border border-emerald-200 space-y-1">
-                      <span className="font-bold text-emerald-950 block text-[11px]">
-                        1. Puskesmas &amp; Tim Cepat (TGC):
-                      </span>
-                      <p className="text-slate-700 text-[10.5px] leading-snug">
-                        Melakukan PE (pemeriksaan langsung ke lokasi penderita) kurang dari 24 jam pada kasus Alert, memeriksa jentik nyamuk, serta menyiapkan obat dan pemeriksaan laboratorium.
-                      </p>
-                    </div>
-
-                    <div className="p-3 bg-amber-50/50 rounded-xl border border-amber-200 space-y-1">
-                      <span className="font-bold text-amber-950 block text-[11px]">
-                        2. Pemerintah Desa/Kelurahan &amp; Warga:
-                      </span>
-                      <p className="text-slate-700 text-[10.5px] leading-snug">
-                        Menggerakkan gotong royong 3M Plus (menguras, menutup, mendaur ulang tempat air) di RT/RW, membiasakan cuci tangan pakai sabun, dan menjaga air minum tetap higienis.
-                      </p>
-                    </div>
-
-                    <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-200 space-y-1">
-                      <span className="font-bold text-blue-950 block text-[11px]">
-                        3. Dinas Kesehatan ({currentUser?.kabupaten || 'Bidang P2P'}):
-                      </span>
-                      <p className="text-slate-700 text-[10.5px] leading-snug">
-                        Mendukung ketersediaan bubuk pembunuh jentik, cairan oralit, alat deteksi cepat, serta pengawasan kesehatan di perbatasan antar-kecamatan.
-                      </p>
-                    </div>
+                  <div className="text-[10px] text-teal-800">
+                    Kurva, diagram, tabel &amp; tanda tangan otomatis utuh saat diunduh PDF
                   </div>
                 </div>
 
-                {/* Lembar Pengesahan Resmi */}
+                {headerSection}
+                {execSummarySection}
+                {chartsSection}
+                {diseaseTableSection}
+                {villageSection}
+                {alertSection}
+                {recommendationsSection}
                 <OfficialSignatureBlock />
-
-                {/* Footer Lembar 3 */}
-                <SheetFooter sheetNum={3} totalSheets={3} />
+                <div data-pdf-block className="mt-6 pt-2 border-t border-slate-200 flex items-center justify-between text-[9.5px] text-slate-500 font-mono select-none">
+                  <div>
+                    Sistem Kewaspadaan Dini dan Respon (SKDR) &bull; {getPuskesmasDisplayName(currentUser?.unit)}
+                  </div>
+                </div>
               </div>
-            )}
-          </>
-        )}
+            );
+          }
+
+          return (
+            <>
+              {/* LEMBAR 1 DARI 3 */}
+              {(isExportingAllSheets || previewViewMode === 'all' || activePreviewPage === 1) && (
+                <div className="bulletin-sheet bg-white rounded-xl border border-slate-200 p-5 sm:p-8 shadow-sm space-y-4 print:p-0 print:border-none print:shadow-none print:space-y-3.5">
+                  <div className="sheet-preview-bar no-print -mt-1 -mx-1 mb-2 p-2 bg-slate-100 border-b border-slate-200 rounded-t-xl flex items-center justify-between text-[11px] text-slate-700 font-mono">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-900 uppercase">LEMBAR KE-1 DARI 3 (PROFIL KOMPREHENSIF)</span>
+                      <span>&bull;</span>
+                      <span>{paperSize}</span>
+                      <span>&bull;</span>
+                      <span>{orientation === 'portrait' ? 'Potret' : 'Lanskap'}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-600">
+                      Ringkasan Eksekutif, Kurva Tren, Diagram Lingkaran, &amp; Demografi
+                    </div>
+                  </div>
+                  {headerSection}
+                  {execSummarySection}
+                  {chartsSection}
+                  <SheetFooter sheetNum={1} totalSheets={3} />
+                </div>
+              )}
+
+              {previewViewMode === 'all' && (
+                <div className="page-break-divider no-print py-4 flex items-center justify-center">
+                  <div className="w-full border-t-2 border-dashed border-slate-300 relative flex items-center justify-center">
+                    <span className="bg-slate-100 border border-slate-300 px-3 py-1 rounded-full text-[11px] font-bold text-slate-700 flex items-center gap-1.5 shadow-2xs">
+                      <FileText className="w-3.5 h-3.5 text-slate-600" />
+                      <span>Batas Lembar Ke-1 Selesai &bull; Memasuki Lembar Ke-2</span>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* LEMBAR 2 DARI 3 */}
+              {(isExportingAllSheets || previewViewMode === 'all' || activePreviewPage === 2) && (
+                <div className="bulletin-sheet bg-white rounded-xl border border-slate-200 p-5 sm:p-8 shadow-sm space-y-4 print:p-0 print:border-none print:shadow-none print:space-y-3.5">
+                  <div className="sheet-preview-bar no-print -mt-1 -mx-1 mb-2 p-2 bg-slate-100 border-b border-slate-200 rounded-t-xl flex items-center justify-between text-[11px] text-slate-700 font-mono">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-900 uppercase">LEMBAR KE-2 DARI 3 (PROFIL KOMPREHENSIF)</span>
+                      <span>&bull;</span>
+                      <span>{paperSize}</span>
+                      <span>&bull;</span>
+                      <span>{orientation === 'portrait' ? 'Potret' : 'Lanskap'}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-600">
+                      Tabel Data Penyakit &amp; Tabel Sebaran Desa/Kelurahan
+                    </div>
+                  </div>
+                  <div data-pdf-block><SecondarySheetHeader sheetNum={2} totalSheets={3} /></div>
+                  {diseaseTableSection}
+                  {villageSection}
+                  <SheetFooter sheetNum={2} totalSheets={3} />
+                </div>
+              )}
+
+              {previewViewMode === 'all' && (
+                <div className="page-break-divider no-print py-4 flex items-center justify-center">
+                  <div className="w-full border-t-2 border-dashed border-slate-300 relative flex items-center justify-center">
+                    <span className="bg-slate-100 border border-slate-300 px-3 py-1 rounded-full text-[11px] font-bold text-slate-700 flex items-center gap-1.5 shadow-2xs">
+                      <FileText className="w-3.5 h-3.5 text-slate-600" />
+                      <span>Batas Lembar Ke-2 Selesai &bull; Memasuki Lembar Ke-3</span>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* LEMBAR 3 DARI 3 */}
+              {(isExportingAllSheets || previewViewMode === 'all' || activePreviewPage === 3) && (
+                <div className="bulletin-sheet bg-white rounded-xl border border-slate-200 p-5 sm:p-8 shadow-sm space-y-4 print:p-0 print:border-none print:shadow-none print:space-y-3.5">
+                  <div className="sheet-preview-bar no-print -mt-1 -mx-1 mb-2 p-2 bg-slate-100 border-b border-slate-200 rounded-t-xl flex items-center justify-between text-[11px] text-slate-700 font-mono">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-900 uppercase">LEMBAR KE-3 DARI 3 (PROFIL KOMPREHENSIF)</span>
+                      <span>&bull;</span>
+                      <span>{paperSize}</span>
+                      <span>&bull;</span>
+                      <span>{orientation === 'portrait' ? 'Potret' : 'Lanskap'}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-600">
+                      Tabel Respon Cepat PE, Panduan Lintas Sektor, &amp; Pengesahan
+                    </div>
+                  </div>
+                  <div data-pdf-block><SecondarySheetHeader sheetNum={3} totalSheets={3} /></div>
+                  {alertSection}
+                  {recommendationsSection}
+                  <OfficialSignatureBlock />
+                  <SheetFooter sheetNum={3} totalSheets={3} />
+                </div>
+              )}
+            </>
+          );
+        })()}
       </div>
     </div>
   );

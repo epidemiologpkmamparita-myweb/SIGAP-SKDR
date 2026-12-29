@@ -592,10 +592,10 @@ export const DashboardColorModal: React.FC<DashboardColorModalProps> = ({
                 >
                   <div className="flex items-center gap-1.5">
                     <span className="w-4 h-4 rounded bg-white flex items-center justify-center p-0.5">
-                      <img src="/sigap-skdr-mark.png" alt="SIGAP SKDR" className="w-full h-full object-contain" />
+                      <img src="/siaga-mark.png" alt="SIAGA" className="w-full h-full object-contain" />
                     </span>
                     <span className="text-[10px] font-extrabold">
-                      SIGAP SKDR {getPuskesmasDisplayName(currentUser?.unit).replace(/^Puskesmas\s+/i, '').trim() || 'Terpadu'}
+                      SIAGA {getPuskesmasDisplayName(currentUser?.unit).replace(/^Puskesmas\s+/i, '').trim() || 'Terpadu'}
                     </span>
                   </div>
                   <span

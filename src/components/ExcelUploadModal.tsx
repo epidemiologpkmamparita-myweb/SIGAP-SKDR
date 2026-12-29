@@ -18,6 +18,15 @@ import {
 } from 'lucide-react';
 import { SkdrCase, UploadLog, User } from '../types';
 import { generateSkdrExcelTemplate, parseAndValidateExcel, ParsedCaseRow, TEMPLATE_16_COLUMNS } from '../utils/excelTemplate';
+import {
+  buildCaseAlertMap,
+  buildCasePeriodMap,
+  extractPeriodsFromCases,
+  formatUploadLogPeriods,
+  formatUploadLogPeriodsLong,
+  resolveUploadLogAlertInfo,
+  resolveUploadLogPeriods,
+} from '../utils/uploadLogPeriod';
 import { CURRENT_EPI_WEEK, CURRENT_YEAR } from '../data/initialSkdrData';
 import {
   findMatchingCase,
@@ -364,6 +373,7 @@ export const ExcelUploadModal: React.FC<ExcelUploadModalProps> = ({
     }
 
     const weekPrefix = selectedTargetWeek === 'auto' ? '' : `[Minggu ${selectedTargetWeek}] `;
+    const dataPeriods = extractPeriodsFromCases([...newCases, ...promotedCases]);
     const log: UploadLog = {
       id: `upl-${commitToken}`,
       timestamp: formatWitaTimestamp(),
@@ -374,6 +384,7 @@ export const ExcelUploadModal: React.FC<ExcelUploadModalProps> = ({
       uploadedBy: currentUser.name,
       status: errorCount === 0 ? 'Success' : (newCases.length + promotedCases.length) > 0 ? 'Partial' : 'Failed',
       importedCaseIds: newCases.map((c) => c.id),
+      dataPeriods,
     };
 
     onImportCases(newCases, log, promotedCases);
@@ -494,46 +505,28 @@ export const ExcelUploadModal: React.FC<ExcelUploadModalProps> = ({
             }`}>
               <div>
                 <h4 className={`text-xs font-black ${categoryMode === 'Kasus Alert' ? 'text-rose-950' : 'text-emerald-950'}`}>
-                  {categoryMode === 'Kasus Alert'
-                    ? 'Format Input Data Alert SKDR (16 Kolom Standar):'
-                    : 'Format Input Data Kasus SKDR (16 Kolom Standar):'}
+                  Format Terpadu Input Data SKDR (1 File Excel &bull; 16 Kolom Standar):
                 </h4>
                 <p className={`text-[11px] mt-0.5 leading-relaxed ${categoryMode === 'Kasus Alert' ? 'text-rose-800' : 'text-emerald-800'}`}>
-                  Sesuai format baku 16 kolom: Nomor, Tanggal, Nama Lengkap, Jenis Kelamin (L/P), Umur (Tahun), Umur (Bulan), Golongan Umur, Alamat Domisili, ICD 10, Jenis/Nama Penyakit, Sumber Data, Jenis Kasus, Minggu Ke, Bulan Ke, Triwulan Ke, dan Tahun.
+                  Cukup isi 1 file Excel untuk <strong>Kasus Baru</strong> maupun <strong>Kasus Alert</strong> sekaligus. Pilih <strong>&ldquo;Baru&rdquo;</strong> atau <strong>&ldquo;Alert&rdquo;</strong> pada kolom ke-12 (<strong>Jenis Kasus</strong>) &mdash; sel Alert otomatis berwarna merah di Excel dan dipilah otomatis saat diunggah.
                 </p>
               </div>
               <div className="flex items-center flex-wrap gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() =>
-                    generateSkdrExcelTemplate('Kasus Baru', {
+                    generateSkdrExcelTemplate('all', {
                       unitName: getFormalUnitName(currentUser?.unit),
                       kecamatan: currentUser?.kecamatan,
                       kabupaten: currentUser?.kabupaten,
                       uploaderName: currentUser?.name,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer"
-                  title="Unduh template Excel 16 kolom untuk input kasus baru rutin"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                  title="Unduh 1 template Excel 16 kolom terpadu (Baru & Alert)"
                 >
                   <Download className="w-4 h-4 text-emerald-200" />
-                  <span>Template Kasus (.xlsx)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    generateSkdrExcelTemplate('Kasus Alert', {
-                      unitName: getFormalUnitName(currentUser?.unit),
-                      kecamatan: currentUser?.kecamatan,
-                      kabupaten: currentUser?.kabupaten,
-                      uploaderName: currentUser?.name,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer"
-                  title="Unduh template Excel 16 kolom untuk input kasus alert sinyal KLB"
-                >
-                  <AlertTriangle className="w-4 h-4 text-rose-200" />
-                  <span>Template Alert (.xlsx)</span>
+                  <span>Download Template Terpadu (.xlsx)</span>
                 </button>
               </div>
             </div>
@@ -1006,6 +999,7 @@ export const ExcelUploadModal: React.FC<ExcelUploadModalProps> = ({
                   <tr>
                     <th className="py-2.5 px-3">Waktu Upload</th>
                     <th className="py-2.5 px-3">Nama File</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">Periode Data</th>
                     <th className="py-2.5 px-3">Total Baris</th>
                     <th className="py-2.5 px-3">Berhasil</th>
                     <th className="py-2.5 px-3">Gagal</th>
@@ -1016,15 +1010,65 @@ export const ExcelUploadModal: React.FC<ExcelUploadModalProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {uploadLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-400 text-xs">
+                      <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
                         Belum ada riwayat unggahan berkas Excel.
                       </td>
                     </tr>
                   ) : (
-                    uploadLogs.map((log, idx) => (
+                    (() => {
+                      const casePeriodMap = buildCasePeriodMap(existingCases);
+                      const caseAlertMap = buildCaseAlertMap(existingCases);
+                      return uploadLogs.map((log, idx) => {
+                        const periods = resolveUploadLogPeriods(log, casePeriodMap);
+                        const alertInfo = resolveUploadLogAlertInfo(log, caseAlertMap);
+                        const isAlert = alertInfo.kind === 'alert';
+                        const isMixed = alertInfo.kind === 'mixed';
+                        const periodLabel = formatUploadLogPeriods(periods);
+                        const periodTitle = isAlert
+                          ? `Input Data Alert • ${formatUploadLogPeriodsLong(periods)}`
+                          : isMixed
+                          ? `Campuran (${alertInfo.alertCount} dari ${alertInfo.linkedCount} kasus berstatus Alert) • ${formatUploadLogPeriodsLong(periods)}`
+                          : formatUploadLogPeriodsLong(periods);
+                        return (
                       <tr key={`${log.id}-${idx}`} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-3 font-mono text-slate-500">{log.timestamp}</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">{log.timestamp}</td>
                         <td className="py-2.5 px-3 font-medium text-slate-900">{log.fileName}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {periods.length > 0 || isAlert ? (
+                            <span
+                              title={periodTitle}
+                              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-mono text-[11px] font-bold ${
+                                isAlert
+                                  ? 'bg-rose-50 text-rose-700 border-rose-300'
+                                  : isMixed
+                                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                  : 'bg-teal-50 text-teal-800 border-teal-200'
+                              }`}
+                            >
+                              {isAlert && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-rose-600 shrink-0" />
+                              )}
+                              {isMixed && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                              )}
+                              <span>{periodLabel}</span>
+                              {isAlert && (
+                                <span className="font-sans text-[9px] font-extrabold uppercase tracking-wider text-rose-600">
+                                  • Alert
+                                </span>
+                              )}
+                              {isMixed && (
+                                <span className="font-sans text-[9px] font-bold text-amber-700">
+                                  • +{alertInfo.alertCount} Alert
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300 font-mono text-[11px]" title={periodTitle}>
+                              —
+                            </span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3 font-mono">{log.recordsCount}</td>
                         <td className="py-2.5 px-3 font-mono text-emerald-700 font-bold">{log.validCount}</td>
                         <td className="py-2.5 px-3 font-mono text-rose-600">{log.errorCount}</td>
@@ -1043,7 +1087,9 @@ export const ExcelUploadModal: React.FC<ExcelUploadModalProps> = ({
                           </span>
                         </td>
                       </tr>
-                    ))
+                        );
+                      });
+                    })()
                   )}
                 </tbody>
               </table>

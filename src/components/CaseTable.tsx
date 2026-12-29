@@ -36,7 +36,6 @@ interface CaseTableProps {
   cases: SkdrCase[];
   onEditCase: (c: SkdrCase) => void;
   onDeleteCase: (id: string) => void;
-  onClearAllCases?: () => void;
   onToggleVerify: (id: string) => void;
   onTogglePE: (id: string) => void;
   currentUser: User;
@@ -50,7 +49,6 @@ export const CaseTable: React.FC<CaseTableProps> = ({
   cases,
   onEditCase,
   onDeleteCase,
-  onClearAllCases,
   onToggleVerify,
   onTogglePE,
   currentUser,
@@ -221,17 +219,6 @@ export const CaseTable: React.FC<CaseTableProps> = ({
             </div>
 
             <div className="flex items-center flex-wrap gap-2">
-              {!isReadOnly && onClearAllCases && cases.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onClearAllCases}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-bold rounded-xl shadow-2xs transition-colors cursor-pointer"
-                  title="Hapus seluruh data kasus SKDR (Kosongkan Database)"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  <span>Kosongkan Semua Kasus</span>
-                </button>
-              )}
               <button
                 onClick={() =>
                   exportCasesToExcel(filteredCases, undefined, {

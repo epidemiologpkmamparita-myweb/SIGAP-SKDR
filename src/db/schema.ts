@@ -111,6 +111,7 @@ export const uploadLogs = pgTable(
     uploadedBy: text('uploaded_by').notNull(),
     status: text('status').notNull(),
     importedCaseIds: jsonb('imported_case_ids'),
+    dataPeriods: jsonb('data_periods'),
     createdAt: timestamp('created_at').defaultNow(),
   },
   (table) => [

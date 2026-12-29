@@ -532,9 +532,14 @@ export async function generateSkdrExcelTemplate(
   const headerRow = wsMain.getRow(1);
   headerRow.height = 28;
   const headerFillArgb = templateType === 'Kasus Alert' ? 'FFBE123C' : 'FF047857';
-  headerRow.eachCell((cell) => {
+  headerRow.eachCell((cell, colNumber) => {
     cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerFillArgb } };
+    const isUnifiedCategoryCol = templateType === 'all' && colNumber === 12;
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: isUnifiedCategoryCol ? 'FF9F1239' : headerFillArgb },
+    };
     cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
     cell.border = THIN_BORDER;
   });
@@ -672,11 +677,54 @@ export async function generateSkdrExcelTemplate(
     allowBlank: true,
     formulae: ['"Baru,Alert"'],
     showInputMessage: true,
-    promptTitle: 'Jenis Kasus',
-    prompt: 'Pilih Baru untuk kasus rutin atau Alert untuk sinyal KLB.',
+    promptTitle: 'Jenis Kasus (Baru / Alert)',
+    prompt: 'Pilih "Baru" untuk kasus rutin atau "Alert" untuk sinyal KLB (otomatis berwarna merah).',
     showErrorMessage: true,
     errorTitle: 'Jenis Kasus Tidak Valid',
     error: 'Silakan pilih Baru atau Alert dari daftar drop-down.',
+  });
+
+  // Conditional formatting on column L (Jenis Kasus): Alert -> soft red, Baru -> soft green
+  wsMain.addConditionalFormatting({
+    ref: `L2:L${maxInputRow}`,
+    rules: [
+      {
+        type: 'cellIs',
+        priority: 1,
+        operator: 'equal',
+        formulae: ['"Alert"'],
+        style: {
+          fill: {
+            type: 'pattern',
+            pattern: 'solid',
+            bgColor: { argb: 'FFFEE2E2' },
+            fgColor: { argb: 'FFFEE2E2' },
+          },
+          font: {
+            bold: true,
+            color: { argb: 'FF991B1B' },
+          },
+        },
+      },
+      {
+        type: 'cellIs',
+        priority: 2,
+        operator: 'equal',
+        formulae: ['"Baru"'],
+        style: {
+          fill: {
+            type: 'pattern',
+            pattern: 'solid',
+            bgColor: { argb: 'FFECFDF5' },
+            fgColor: { argb: 'FFECFDF5' },
+          },
+          font: {
+            bold: true,
+            color: { argb: 'FF065F46' },
+          },
+        },
+      },
+    ],
   });
 
   // Sheet 2: Daftar Penyakit & Katalog Padanan ICD-10
@@ -832,8 +880,8 @@ export async function generateSkdrExcelTemplate(
 
   const unitSlug = buildUnitSlug(unitLabel);
   let outputFileName = unitSlug
-    ? `Template_SKDR_16_Kolom_${unitSlug}.xlsx`
-    : 'Template_SKDR_16_Kolom.xlsx';
+    ? `Template_Input_Data_SKDR_Terpadu_${unitSlug}.xlsx`
+    : 'Template_Input_Data_SKDR_Terpadu_16_Kolom.xlsx';
   if (templateType === 'Kasus Baru') {
     outputFileName = unitSlug
       ? `Template_Input_Data_Kasus_SKDR_${unitSlug}.xlsx`

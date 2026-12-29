@@ -491,14 +491,11 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           );
         })()}
 
-        {/* Metric 4: Cakupan Wilayah */}
+        {/* Metric 4: Sebaran Kasus Wilayah */}
         {(() => {
           const totalWorkVillages = casesByVillage.length || 0;
           const reportedVillagesCount = casesByVillage.filter((v) => v.count > 0).length;
-          const reportingPct =
-            currentWeekCases.length === 0 || totalWorkVillages === 0
-              ? 0
-              : Math.round((reportedVillagesCount / totalWorkVillages) * 100);
+          const zeroCaseVillagesCount = Math.max(0, totalWorkVillages - reportedVillagesCount);
           return (
             <button
               type="button"
@@ -509,13 +506,17 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             >
               <div className="min-w-0">
                 <div className="text-xs font-semibold" style={{ color: cardMuted }}>
-                  Cakupan Wilayah
+                  Sebaran Kasus Wilayah
                 </div>
                 <div className="text-3xl font-bold mt-1 font-mono tabular-nums" style={{ color: theme.coverageColor }}>
-                  {reportingPct}%
+                  {reportedVillagesCount}/{totalWorkVillages}
                 </div>
                 <div className="text-xs mt-1" style={{ color: cardMuted }}>
-                  {reportedVillagesCount}/{totalWorkVillages} wilayah terdata
+                  {currentWeekCases.length === 0
+                    ? 'Menunggu data periode ini'
+                    : zeroCaseVillagesCount > 0
+                    ? `Semua melapor • ${zeroCaseVillagesCount} nol kasus`
+                    : 'Semua melapor • Seluruh wilayah ada kasus'}
                 </div>
               </div>
               <div

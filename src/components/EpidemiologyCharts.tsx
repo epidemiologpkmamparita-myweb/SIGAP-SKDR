@@ -256,7 +256,7 @@ export const EpidemiologyCharts: React.FC<EpidemiologyChartsProps> = ({
 
       {/* 1. Kurva Epidemiologi (Grafik Garis & Kurva Tren Mingguan) */}
       {(activeTab === 'all' || activeTab === 'curve') && (
-        <div className={`bg-white rounded-xl border border-slate-200 ${padClass}`}>
+        <div data-pdf-block className={`bg-white rounded-xl border border-slate-200 ${padClass}`}>
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-2.5">
             <div>
               <div className="flex items-center flex-wrap gap-2">
@@ -306,8 +306,8 @@ export const EpidemiologyCharts: React.FC<EpidemiologyChartsProps> = ({
           </div>
 
           {/* SVG Epi Curve Canvas */}
-          <div className="relative w-full overflow-x-auto">
-            <div className="min-w-[540px]">
+          <div className="relative w-full overflow-x-auto print:overflow-visible">
+            <div className="min-w-[540px] print:min-w-0 print:w-full">
               <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className={`w-full ${compact ? 'h-40' : 'h-48'} select-none`}>
                 <defs>
                   <linearGradient id="bulletinCurveFill" x1="0" y1="0" x2="0" y2="1">
@@ -467,7 +467,7 @@ export const EpidemiologyCharts: React.FC<EpidemiologyChartsProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* 2. Diagram Lingkaran Distribusi Penyakit */}
         {(activeTab === 'all' || activeTab === 'pie') && (
-          <div className={`bg-white rounded-xl border border-slate-200 ${padClass} flex flex-col justify-between`}>
+          <div data-pdf-block className={`bg-white rounded-xl border border-slate-200 ${padClass} flex flex-col justify-between`}>
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <div className="w-6 h-6 rounded-md bg-blue-50 text-blue-800 flex items-center justify-center border border-blue-200 shrink-0">
@@ -584,7 +584,7 @@ export const EpidemiologyCharts: React.FC<EpidemiologyChartsProps> = ({
 
         {/* 3. Diagram Batang Sebaran Kasus per Desa/Kelurahan */}
         {(activeTab === 'all' || activeTab === 'village') && (
-          <div className={`bg-white rounded-xl border border-slate-200 ${padClass} flex flex-col justify-between`}>
+          <div data-pdf-block className={`bg-white rounded-xl border border-slate-200 ${padClass} flex flex-col justify-between`}>
             <div>
               <div className="flex items-start justify-between gap-2 mb-1">
                 <div className="flex items-center gap-2">
@@ -618,7 +618,7 @@ export const EpidemiologyCharts: React.FC<EpidemiologyChartsProps> = ({
                   <BarChart3 className="w-5 h-5 text-slate-400 mx-auto mb-1.5" />
                   <p className="font-bold text-slate-800 text-xs">0 Kasus di Seluruh Wilayah Kerja</p>
                   <p className="text-[10.5px] text-slate-500 mt-0.5">
-                    Semua desa/kelurahan sementara dalam kondisi aman tanpa laporan kasus.
+                    Semua desa/kelurahan sementara melaporkan nol kasus (Zero Report) pada periode ini.
                   </p>
                 </div>
               ) : (
@@ -698,7 +698,7 @@ export const EpidemiologyCharts: React.FC<EpidemiologyChartsProps> = ({
 
       {/* 4. Diagram Demografi: Kelompok Umur & Gender */}
       {(activeTab === 'all' || activeTab === 'demography') && (
-        <div className={`bg-white rounded-xl border border-slate-200 ${padClass}`}>
+        <div data-pdf-block className={`bg-white rounded-xl border border-slate-200 ${padClass}`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
             <div>
               <div className="flex items-center gap-2">

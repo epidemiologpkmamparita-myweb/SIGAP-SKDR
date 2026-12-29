@@ -902,6 +902,7 @@ app.post('/api/database/sync', requireAuth, requireAssignedPuskesmas, async (req
       newNotification,
       villagesJson,
       kopImageData,
+      baseVersion,
     } = req.body || {};
 
     const syncResult = await syncTenantWorkspaceData(puskesmasId, {
@@ -911,17 +912,26 @@ app.post('/api/database/sync', requireAuth, requireAssignedPuskesmas, async (req
       newNotification,
       villagesJson: Array.isArray(villagesJson) ? villagesJson : undefined,
       kopImageData: kopImageData !== undefined ? kopImageData : undefined,
+      baseVersion: typeof baseVersion === 'string' ? baseVersion : null,
     });
 
     return res.json({
       success: true,
       message: 'Data real-time tersinkronisasi dengan server',
       lastUpdated: syncResult.lastUpdated,
+      dataVersion: syncResult.dataVersion,
       totalCases: Array.isArray(cases) ? cases.length : undefined,
       totalLogs: Array.isArray(uploadLogs) ? uploadLogs.length : undefined,
       totalEbs: Array.isArray(ebsReports) ? ebsReports.length : undefined,
     });
   } catch (error: any) {
+    if (error?.statusCode === 409 && error?.conflict) {
+      return res.status(409).json({
+        error: error.message || 'Data unit baru saja diperbarui oleh petugas lain.',
+        conflict: true,
+        dataVersion: error.currentVersion || null,
+      });
+    }
     console.error('Error in /api/database/sync:', error);
     return res.status(500).json({ error: 'Gagal menyinkronkan data ke database.' });
   }

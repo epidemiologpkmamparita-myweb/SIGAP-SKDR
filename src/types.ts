@@ -109,6 +109,11 @@ export interface VillageInfo {
   sourceUnitName?: string;
 }
 
+export interface UploadLogPeriod {
+  week: number;
+  year: number;
+}
+
 export interface UploadLog {
   id: string;
   timestamp: string;
@@ -119,6 +124,7 @@ export interface UploadLog {
   uploadedBy: string;
   status: 'Success' | 'Partial' | 'Failed';
   importedCaseIds?: string[];
+  dataPeriods?: UploadLogPeriod[];
   sourceUnitId?: string;
   sourceUnitName?: string;
 }

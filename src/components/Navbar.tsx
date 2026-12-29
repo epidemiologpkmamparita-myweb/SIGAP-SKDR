@@ -267,18 +267,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="w-9 h-9 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center shrink-0 p-0.5 shadow-2xs"
               >
                 <img
-                  src="/sigap-skdr-mark.png"
-                  alt="SIGAP SKDR"
+                  src="/siaga-mark.png"
+                  alt="SIAGA"
                   className="w-full h-full object-contain"
                 />
               </div>
               <div className="shrink-0">
-                <h1 className="text-base font-bold leading-tight whitespace-nowrap" style={{ color: navText }}>
-                  SIGAP <span style={{ color: isDarkNav ? '#F87171' : '#E11D48' }}>SKDR</span>{' '}
-                  <span style={{ color: navAccent }}>{getShortUnitBrandName(currentUser.unit)}</span>
+                <h1 className="text-base font-extrabold tracking-tight leading-tight whitespace-nowrap" style={{ color: navText }}>
+                  SIAGA{' '}
+                  <span className="font-bold" style={{ color: navAccent }}>{getShortUnitBrandName(currentUser.unit)}</span>
                 </h1>
                 <p className="text-[11px] hidden sm:block leading-tight" style={{ color: navMuted }}>
-                  Analisis Kewaspadaan Dini &amp; Respon
+                  Sistem Informasi dan Analisis Pencegahan Penyakit
                 </p>
               </div>
             </div>

@@ -35,6 +35,15 @@ import { UploadLog, SkdrCase, EbsReport, EbsSourceType, EbsUrgencyLevel, EbsVeri
 import { CURRENT_EPI_WEEK, CURRENT_YEAR } from '../data/initialSkdrData';
 import { generateSkdrExcelTemplate } from '../utils/excelTemplate';
 import { getFormalUnitName } from '../utils/puskesmasFormatter';
+import {
+  buildCaseAlertMap,
+  buildCasePeriodMap,
+  formatUploadLogPeriods,
+  formatUploadLogPeriodsLong,
+  getUploadLogPeriodSearchText,
+  resolveUploadLogAlertInfo,
+  resolveUploadLogPeriods,
+} from '../utils/uploadLogPeriod';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import {
   formatAgeGroupWithCode,
@@ -183,6 +192,20 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
     return map;
   }, [casesInSelectedWeek]);
 
+  const casePeriodMap = useMemo(() => buildCasePeriodMap(cases), [cases]);
+  const caseAlertMap = useMemo(() => buildCaseAlertMap(cases), [cases]);
+
+  const resolvedLogPeriodsByKey = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof resolveUploadLogPeriods>>();
+    uploadLogs.forEach((log, idx) => {
+      map.set(`${log.id}-${idx}`, resolveUploadLogPeriods(log, casePeriodMap));
+      if (log.id && !map.has(log.id)) {
+        map.set(log.id, resolveUploadLogPeriods(log, casePeriodMap));
+      }
+    });
+    return map;
+  }, [uploadLogs, casePeriodMap]);
+
   const uploadLogsInSelectedWeek = useMemo(() => {
     if (selectedWeek === 'all' && selectedYear === 'all') return uploadLogs;
     const weekCaseIdSet = new Set(casesInSelectedWeek.map((c) => c.id));
@@ -191,6 +214,14 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
         ? new RegExp(`(?:^|[^a-z0-9])(?:w|m|minggu[_\\s-]?)0?${Number(selectedWeek)}(?!\\d)`, 'i')
         : null;
     return uploadLogs.filter((log) => {
+      const periods = resolveUploadLogPeriods(log, casePeriodMap);
+      if (periods.length > 0) {
+        return periods.some((p) => {
+          const matchYear = selectedYear === 'all' || p.year === Number(selectedYear);
+          const matchWeek = selectedWeek === 'all' || p.week === Number(selectedWeek);
+          return matchYear && matchWeek;
+        });
+      }
       const hasMatchingCase = (log.importedCaseIds || []).some((id) => weekCaseIdSet.has(id));
       if (hasMatchingCase) return true;
       const matchesYear =
@@ -199,7 +230,7 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
       if (!strictWeekRegex) return true;
       return strictWeekRegex.test(log.fileName || '');
     });
-  }, [uploadLogs, casesInSelectedWeek, selectedWeek, selectedYear]);
+  }, [uploadLogs, casesInSelectedWeek, casePeriodMap, selectedWeek, selectedYear]);
 
   const ebsReportsInSelectedWeek = useMemo(() => {
     return ebsReports.filter((r) => {
@@ -278,12 +309,23 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
   const filteredIbsLogs = useMemo(() => {
     const q = ibsSearch.trim().toLowerCase();
     if (!q) return uploadLogsInSelectedWeek;
-    return uploadLogsInSelectedWeek.filter(
-      (log) =>
+    return uploadLogsInSelectedWeek.filter((log) => {
+      const periods = resolveUploadLogPeriods(log, casePeriodMap);
+      const alertInfo = resolveUploadLogAlertInfo(log, caseAlertMap);
+      const alertSearch =
+        alertInfo.kind === 'alert'
+          ? 'alert kasus alert'
+          : alertInfo.kind === 'mixed'
+          ? 'alert campuran'
+          : 'kasus baru regular';
+      return (
         log.fileName.toLowerCase().includes(q) ||
-        log.uploadedBy.toLowerCase().includes(q)
-    );
-  }, [uploadLogsInSelectedWeek, ibsSearch]);
+        log.uploadedBy.toLowerCase().includes(q) ||
+        getUploadLogPeriodSearchText(periods).includes(q) ||
+        alertSearch.includes(q)
+      );
+    });
+  }, [uploadLogsInSelectedWeek, ibsSearch, casePeriodMap, caseAlertMap]);
 
   // Memoized Statistics for IBS (single pass)
   const { totalIbsCases, totalIbsNewCases, totalIbsAlertCases, verifiedIbsCases } = useMemo(() => {
@@ -761,12 +803,30 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
                   Mode Pantauan Gabungan (Baca-Saja)
                 </h3>
                 <p className="text-xs text-teal-800 mt-0.5">
-                  Anda sedang melihat rekap IBS gabungan seluruh unit. Untuk mengunggah Excel, mengunduh template unit, atau mengubah data, pilih salah satu unit pada pemilih unit di atas.
+                  Anda sedang melihat rekap IBS gabungan seluruh unit. Untuk mengunggah atau mengubah data unit, pilih salah satu unit pada pemilih unit di atas.
                 </p>
               </div>
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-teal-100 text-teal-900 border border-teal-300 text-[11px] font-bold shrink-0">
-                Rekap Semua Unit
-              </span>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() =>
+                    generateSkdrExcelTemplate('all', {
+                      unitName: getFormalUnitName(currentUser?.unit),
+                      kecamatan: currentUser?.kecamatan,
+                      kabupaten: currentUser?.kabupaten,
+                      uploaderName: currentUser?.name,
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-teal-300 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                  title="Unduh template resmi Excel 16 kolom untuk dibagikan ke seluruh unit"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Template</span>
+                </button>
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-teal-100 text-teal-900 border border-teal-300 text-[11px] font-bold shrink-0">
+                  Rekap Semua Unit
+                </span>
+              </div>
             </div>
           ) : (
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
@@ -776,7 +836,7 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
                   Input Data IBS (Form W2 &middot; 24 Penyakit)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Pilih unggah berkas Excel untuk Kasus Baru atau Sinyal Alert, atau tambahkan kasus satu per satu secara manual.
+                  Cukup gunakan 1 file Excel terpadu untuk Kasus Baru dan Sinyal Alert sekaligus, atau tambahkan kasus satu per satu secara manual.
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -789,6 +849,49 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
                   <PlusCircle className="w-3.5 h-3.5 shrink-0" />
                   <span>Input Manual</span>
                 </button>
+              </div>
+            </div>
+
+            {/* 1 Jalur Terpadu: Kasus Baru & Kasus Alert */}
+            <div className="bg-slate-50/70 p-4 sm:p-5 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-sm font-bold text-slate-900">
+                      Input Data SKDR Terpadu (Kasus Baru &amp; Alert)
+                    </h4>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10.5px] font-bold">
+                      1 Template Excel
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                    Rekap kunjungan rutin (Poli, IGD, MTBS, Pustu, Poskesdes) sekaligus sinyal KLB / Zero Tolerance dalam <strong>1 file Excel (.xlsx / .csv)</strong>. Pada kolom ke-12 <strong>(Jenis Kasus)</strong>, cukup pilih <span className="font-bold text-emerald-800">Baru</span> atau <span className="font-bold text-rose-700">Alert</span> — sistem otomatis memilah dan mencegah data ganda (termasuk bila ada unggahan Alert susulan).
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-[11px] font-medium tabular-nums">
+                    <span className="inline-flex items-center gap-1.5 text-slate-600">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                      Tercatat <strong className="text-emerald-800">{totalIbsNewCases}</strong> kasus baru
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-rose-700">
+                      <span className="w-2 h-2 rounded-full bg-rose-500"></span>
+                      Tercatat <strong>{totalIbsAlertCases}</strong> kasus alert &middot; respon &lt; 24 jam
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenUpload(selectedWeek === 'all' ? undefined : selectedWeek, 'auto')}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer shadow-xs"
+                >
+                  <UploadCloud className="w-4 h-4" />
+                  <span>Upload Excel (Baru &amp; Alert)</span>
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -799,104 +902,12 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
                       uploaderName: currentUser?.name,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs transition-colors border border-slate-200 cursor-pointer"
-                  title="Unduh format template resmi Excel SKDR"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-slate-300 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                  title="Unduh 1 template resmi Excel 16 kolom (Kasus Baru & Alert)"
                 >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  <span>Template Excel</span>
+                  <Download className="w-4 h-4" />
+                  <span>Download Template</span>
                 </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {/* Jalur 1: Input Data Kasus Baru */}
-              <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200 flex flex-col justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                    <FileSpreadsheet className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h4 className="text-sm font-bold text-slate-900">Kasus Baru (Rutin W2)</h4>
-                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                      Rekap kunjungan rutin dari Poli, IGD, MTBS, Pustu, dan Poskesdes dalam format Excel (.xlsx / .csv).
-                    </p>
-                    <p className="text-[11px] font-medium text-slate-500 mt-2 tabular-nums">
-                      Tercatat: <strong className="text-slate-800">{totalIbsNewCases}</strong> kasus baru
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onOpenUpload(selectedWeek === 'all' ? undefined : selectedWeek, 'Kasus Baru')}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>Upload Kasus Baru (Excel)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      generateSkdrExcelTemplate('Kasus Baru', {
-                        unitName: getFormalUnitName(currentUser?.unit),
-                        kecamatan: currentUser?.kecamatan,
-                        kabupaten: currentUser?.kabupaten,
-                        uploaderName: currentUser?.name,
-                      })
-                    }
-                    className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-slate-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                    title="Unduh template Excel Kasus Baru"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Template</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Jalur 2: Input Data Alert */}
-              <div className="bg-rose-50/40 p-4 rounded-xl border border-rose-200/80 flex flex-col justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
-                    <AlertTriangle className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h4 className="text-sm font-bold text-slate-900">Kasus Alert (Sinyal KLB)</h4>
-                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                      Data sinyal alert, penyakit Zero Tolerance (Campak, Difteri, AFP, Rabies/GHPR), atau lonjakan di atas NAB.
-                    </p>
-                    <p className="text-[11px] font-medium text-rose-700 mt-2 tabular-nums">
-                      Tercatat: <strong>{totalIbsAlertCases}</strong> kasus alert &middot; respon &lt; 24 jam
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onOpenUpload(selectedWeek === 'all' ? undefined : selectedWeek, 'Kasus Alert')}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    <span>Upload Data Alert (Excel)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      generateSkdrExcelTemplate('Kasus Alert', {
-                        unitName: getFormalUnitName(currentUser?.unit),
-                        kecamatan: currentUser?.kecamatan,
-                        kabupaten: currentUser?.kabupaten,
-                        uploaderName: currentUser?.name,
-                      })
-                    }
-                    className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-white hover:bg-rose-50 text-rose-800 border border-rose-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                    title="Unduh template Excel Kasus Alert"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Template</span>
-                  </button>
-                </div>
               </div>
             </div>
           </div>
@@ -1137,7 +1148,7 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
                   <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
-                    placeholder="Cari data IBS..."
+                    placeholder={ibsViewMode === 'logs' ? 'Cari berkas, M51, 2026...' : 'Cari data IBS...'}
                     value={ibsSearch}
                     onChange={(e) => setIbsSearch(e.target.value)}
                     className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-teal-500 w-full sm:w-48"
@@ -1177,6 +1188,7 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
                     <tr>
                       <th className="py-3 px-3">Waktu Impor</th>
                       <th className="py-3 px-3">Nama Berkas</th>
+                      <th className="py-3 px-3 whitespace-nowrap">Periode Data</th>
                       <th className="py-3 px-3">Total Baris</th>
                       <th className="py-3 px-3 text-emerald-700">Valid</th>
                       <th className="py-3 px-3 text-rose-600">Galat</th>
@@ -1187,22 +1199,71 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
                   <tbody className="divide-y divide-slate-100">
                     {filteredIbsLogs.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-10 text-center text-slate-400 text-xs">
+                        <td colSpan={8} className="py-10 text-center text-slate-400 text-xs">
                           {uploadLogsInSelectedWeek.length > 0
                             ? 'Tidak ada riwayat log impor yang cocok dengan kata kunci pencarian.'
                             : selectedWeek !== 'all'
                             ? `Belum ada riwayat impor berkas Excel khusus Minggu ke-${selectedWeek}.`
-                            : 'Belum ada riwayat impor berkas Excel. Silakan klik tombol "Input Data Kasus (Ms Excel)" atau "Input Data Alert (Ms Excel)" di atas.'}
+                            : 'Belum ada riwayat impor berkas Excel. Silakan klik tombol "Upload Excel (Baru & Alert)" di atas.'}
                         </td>
                       </tr>
                     ) : (
-                      filteredIbsLogs.map((log, idx) => (
+                      filteredIbsLogs.map((log, idx) => {
+                        const periods =
+                          resolvedLogPeriodsByKey.get(log.id) ||
+                          resolveUploadLogPeriods(log, casePeriodMap);
+                        const alertInfo = resolveUploadLogAlertInfo(log, caseAlertMap);
+                        const isAlert = alertInfo.kind === 'alert';
+                        const isMixed = alertInfo.kind === 'mixed';
+                        const periodLabel = formatUploadLogPeriods(periods);
+                        const periodTitle = isAlert
+                          ? `Input Data Alert • ${formatUploadLogPeriodsLong(periods)}`
+                          : isMixed
+                          ? `Campuran (${alertInfo.alertCount} dari ${alertInfo.linkedCount} kasus berstatus Alert) • ${formatUploadLogPeriodsLong(periods)}`
+                          : formatUploadLogPeriodsLong(periods);
+                        return (
                         <tr key={`${log.id}-${idx}`} className="hover:bg-slate-50/80 transition-colors">
                           <td className="py-3 px-3 font-mono text-slate-500 text-[11px] whitespace-nowrap">
                             {log.timestamp}
                           </td>
-                          <td className="py-3 px-3 font-semibold text-slate-900 max-w-[220px] truncate">
+                          <td className="py-3 px-3 font-semibold text-slate-900 max-w-[220px] truncate" title={log.fileName}>
                             {log.fileName}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            {periods.length > 0 || isAlert ? (
+                              <span
+                                title={periodTitle}
+                                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-mono text-[11px] font-bold ${
+                                  isAlert
+                                    ? 'bg-rose-50 text-rose-700 border-rose-300'
+                                    : isMixed
+                                    ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                    : 'bg-teal-50 text-teal-800 border-teal-200'
+                                }`}
+                              >
+                                {isAlert && (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-600 shrink-0" />
+                                )}
+                                {isMixed && (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                                )}
+                                <span>{periodLabel}</span>
+                                {isAlert && (
+                                  <span className="font-sans text-[9px] font-extrabold uppercase tracking-wider text-rose-600">
+                                    • Alert
+                                  </span>
+                                )}
+                                {isMixed && (
+                                  <span className="font-sans text-[9px] font-bold text-amber-700">
+                                    • +{alertInfo.alertCount} Alert
+                                  </span>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300 font-mono text-[11px]" title={periodTitle}>
+                                —
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-3 font-mono">{log.recordsCount}</td>
                           <td className="py-3 px-3 font-mono text-emerald-700 font-bold">
@@ -1244,7 +1305,8 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
                             </div>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1283,19 +1345,11 @@ export const InputDataView: React.FC<InputDataViewProps> = ({
                               <div className="flex items-center flex-wrap justify-center gap-2 mt-2">
                                 <button
                                   type="button"
-                                  onClick={() => onOpenUpload(selectedWeek, 'Kasus Baru')}
-                                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                                  onClick={() => onOpenUpload(selectedWeek, 'auto')}
+                                  className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
                                 >
-                                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                                  <span>Input Data Kasus (Excel W{selectedWeek})</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenUpload(selectedWeek, 'Kasus Alert')}
-                                  className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                                >
-                                  <AlertTriangle className="w-3.5 h-3.5" />
-                                  <span>Input Data Alert (Excel W{selectedWeek})</span>
+                                  <UploadCloud className="w-3.5 h-3.5" />
+                                  <span>Upload Excel Baru &amp; Alert (W{selectedWeek})</span>
                                 </button>
                               </div>
                             )}

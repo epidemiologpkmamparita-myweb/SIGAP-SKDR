@@ -11,13 +11,13 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
+        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'siaga-mark.png', 'icon.svg'],
         manifest: {
           id: '/',
-          name: 'WEB AI SKDR Puskesmas Amparita',
-          short_name: 'SKDR PKM',
-          description: 'Sistem Kewaspadaan Dini dan Respon (SKDR) Puskesmas Amparita berbasis AI untuk surveilans epidemiologi.',
-          theme_color: '#047857',
+          name: 'SIAGA — Sistem Informasi dan Analisis Pencegahan Penyakit',
+          short_name: 'SIAGA',
+          description: 'SIAGA — Sistem Informasi dan Analisis Pencegahan Penyakit Potensi KLB/Wabah.',
+          theme_color: '#0F2942',
           background_color: '#f8fafc',
           display: 'standalone',
           orientation: 'portrait-primary',

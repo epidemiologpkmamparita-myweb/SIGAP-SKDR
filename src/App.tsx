@@ -16,6 +16,15 @@ import { InputDataView } from './components/InputDataView';
 import { BulletinView } from './components/BulletinView';
 import { SkdrCase, UploadLog, User, EbsReport, BulletinPeriodType, DiseaseInfo } from './types';
 import { calculateWeeklyAlerts, findMatchingCase, mergeCaseWithPromotion } from './utils/epidemiology';
+import {
+  buildCaseAlertMap,
+  buildCasePeriodMap,
+  extractPeriodsFromCases,
+  formatUploadLogPeriods,
+  resolveUploadLogAlertInfo,
+  resolveUploadLogPeriods,
+  sanitizeUploadLogPeriods,
+} from './utils/uploadLogPeriod';
 import { getPuskesmasDisplayName, getFormalUnitName, stripKecamatanPrefix } from './utils/puskesmasFormatter';
 import { useDashboardTheme, getReadableTextOn, getMutedTextOn, hexToRgba, isDarkColor } from './utils/dashboardTheme';
 import { DashboardColorModal } from './components/DashboardColorModal';
@@ -333,6 +342,7 @@ export default function App() {
 
   const isAggregateMode =
     currentUser.role === 'super_admin' && activeUnitId === ALL_UNITS_ID;
+  const canBulkClearData = !isAggregateMode && currentUser.role !== 'super_admin';
 
   const childManagedUnits = useMemo(
     () => managedUnits.filter((u) => !u.isHeadquarters && u.code !== 'dinkes'),
@@ -370,6 +380,8 @@ export default function App() {
   }, [currentUser, selectedManagedUnit, isAggregateMode]);
 
   const effectivePuskesmasId = effectiveUser.puskesmasId || currentUser.puskesmasId;
+  const effectivePuskesmasIdRef = useRef<string | null | undefined>(effectivePuskesmasId);
+  effectivePuskesmasIdRef.current = effectivePuskesmasId;
 
   const guardAggregateWrite = (): boolean => {
     if (!isAggregateMode) return true;
@@ -403,9 +415,9 @@ export default function App() {
   // Dynamically update document.title so browser tab reflects the logged-in institution identity
   useEffect(() => {
     if (isAuthenticated && currentUser.unit) {
-      document.title = `SIGAP SKDR · ${getFormalUnitName(currentUser.unit)}`;
+      document.title = `SIAGA · ${getFormalUnitName(currentUser.unit)}`;
     } else {
-      document.title = 'SIGAP SKDR';
+      document.title = 'SIAGA';
     }
   }, [isAuthenticated, currentUser.unit]);
 
@@ -448,9 +460,34 @@ export default function App() {
 
   const latestSyncRef = useRef({ cases, uploadLogs, ebsReports });
   latestSyncRef.current = { cases, uploadLogs, ebsReports };
+  const dataVersionRef = useRef<string | null>(null);
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-  // Sync data to server endpoint using fresh refs to avoid stale closures
-  const syncWithServer = async (
+  const reloadWorkspaceAfterConflict = async (expectedUnitId: string) => {
+    try {
+      const res = await apiFetch('/api/database');
+      if (!res.ok) return;
+      const json = await res.json();
+      const workspace = json?.data;
+      if (!workspace || effectivePuskesmasIdRef.current !== expectedUnitId) return;
+      const serverCases: SkdrCase[] = Array.isArray(workspace.cases) ? workspace.cases : [];
+      const serverLogs: UploadLog[] = Array.isArray(workspace.uploadLogs) ? workspace.uploadLogs : [];
+      const serverEbs: EbsReport[] = Array.isArray(workspace.ebsReports) ? workspace.ebsReports : [];
+      dataVersionRef.current = typeof workspace.dataVersion === 'string' ? workspace.dataVersion : null;
+      setCases(ensureUniqueCaseIds(serverCases));
+      setUploadLogs(ensureUniqueLogIds(serverLogs));
+      setEbsReports(serverEbs);
+      if (Array.isArray(workspace.notifications)) {
+        setNotifications(workspace.notifications);
+      }
+      setSyncStatus('synced');
+    } catch {
+      setSyncStatus('offline');
+    }
+  };
+
+  // Sync data to server endpoint serially per tab with optimistic version checking
+  const syncWithServer = (
     updatedCases?: SkdrCase[],
     updatedLogs?: UploadLog[],
     updatedEbs?: EbsReport[],
@@ -461,45 +498,78 @@ export default function App() {
       kopImageData?: string | null;
     }
   ) => {
-    if (!isAuthenticatedRef.current || !effectivePuskesmasId || effectivePuskesmasId === ALL_UNITS_ID) return;
-    setSyncStatus('syncing');
-    const currentSnapshot = latestSyncRef.current;
-    try {
-      const payload: Record<string, any> = {};
-      if (updatedCases !== undefined) payload.cases = updatedCases;
-      if (updatedLogs !== undefined) payload.uploadLogs = updatedLogs;
-      if (updatedEbs !== undefined) payload.ebsReports = updatedEbs;
-      if (updatedCases === undefined && updatedLogs === undefined && updatedEbs === undefined && !extraUnitFields && !newNotif) {
-        payload.cases = currentSnapshot.cases;
-        payload.uploadLogs = currentSnapshot.uploadLogs;
-        payload.ebsReports = currentSnapshot.ebsReports;
-      }
-      if (newNotif) payload.newNotification = newNotif;
-      if (extraUnitFields?.villagesJson !== undefined) payload.villagesJson = extraUnitFields.villagesJson;
-      if (extraUnitFields?.kopImageData !== undefined) payload.kopImageData = extraUnitFields.kopImageData;
+    const unitIdAtCall = effectivePuskesmasIdRef.current;
+    if (!isAuthenticatedRef.current || !unitIdAtCall || unitIdAtCall === ALL_UNITS_ID) return;
 
-      const res = await apiFetch('/api/database/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        setSyncStatus('synced');
-      } else {
+    const runSync = async () => {
+      if (!isAuthenticatedRef.current || effectivePuskesmasIdRef.current !== unitIdAtCall) return;
+      setSyncStatus('syncing');
+      const currentSnapshot = latestSyncRef.current;
+      try {
+        const payload: Record<string, any> = {};
+        if (updatedCases !== undefined) payload.cases = updatedCases;
+        if (updatedLogs !== undefined) payload.uploadLogs = updatedLogs;
+        if (updatedEbs !== undefined) payload.ebsReports = updatedEbs;
+        if (
+          updatedCases === undefined &&
+          updatedLogs === undefined &&
+          updatedEbs === undefined &&
+          !extraUnitFields &&
+          !newNotif
+        ) {
+          payload.cases = currentSnapshot.cases;
+          payload.uploadLogs = currentSnapshot.uploadLogs;
+          payload.ebsReports = currentSnapshot.ebsReports;
+        }
+        if (newNotif) payload.newNotification = newNotif;
+        if (extraUnitFields?.villagesJson !== undefined) payload.villagesJson = extraUnitFields.villagesJson;
+        if (extraUnitFields?.kopImageData !== undefined) payload.kopImageData = extraUnitFields.kopImageData;
+
+        const hasRecordMutation =
+          payload.cases !== undefined ||
+          payload.uploadLogs !== undefined ||
+          payload.ebsReports !== undefined;
+        if (hasRecordMutation && dataVersionRef.current) {
+          payload.baseVersion = dataVersionRef.current;
+        }
+
+        const res = await apiFetch('/api/database/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const okData = await res.json().catch(() => ({}));
+          if (typeof okData?.dataVersion === 'string' && effectivePuskesmasIdRef.current === unitIdAtCall) {
+            dataVersionRef.current = okData.dataVersion;
+          }
+          setSyncStatus('synced');
+        } else if (res.status === 409) {
+          const errData = await res.json().catch(() => ({}));
+          await reloadWorkspaceAfterConflict(unitIdAtCall);
+          showToast(
+            'Data Diperbarui Petugas Lain',
+            errData?.error ||
+              'Petugas lain di unit yang sama baru saja menyimpan data. Layar otomatis memuat data terbaru — silakan ulangi tindakan Anda.'
+          );
+        } else {
+          setSyncStatus('offline');
+          const errData = await res.json().catch(() => ({}));
+          showToast(
+            'Gagal Sinkronisasi Server',
+            errData?.error || 'Perubahan belum tersimpan di server. Periksa koneksi lalu coba lagi.'
+          );
+        }
+      } catch {
         setSyncStatus('offline');
-        const errData = await res.json().catch(() => ({}));
         showToast(
-          'Gagal Sinkronisasi Server',
-          errData?.error || 'Perubahan belum tersimpan di server. Periksa koneksi lalu coba lagi.'
+          'Koneksi Server Terputus',
+          'Perubahan sementara hanya ada di layar. Jangan muat ulang halaman sebelum koneksi kembali normal.'
         );
       }
-    } catch {
-      setSyncStatus('offline');
-      showToast(
-        'Koneksi Server Terputus',
-        'Perubahan sementara hanya ada di layar. Jangan muat ulang halaman sebelum koneksi kembali normal.'
-      );
-    }
+    };
+
+    syncQueueRef.current = syncQueueRef.current.then(runSync, runSync);
   };
 
   // Central Master Penyakit SKDR save (strictly super_admin / Dinas Kesehatan, works in 'all' mode too)
@@ -678,6 +748,7 @@ export default function App() {
 
     let cancelled = false;
     workspaceLoadedForIdRef.current = null;
+    dataVersionRef.current = null;
     setSyncStatus('syncing');
 
     apiFetch('/api/database')
@@ -713,6 +784,12 @@ export default function App() {
               }),
             }).catch(() => null);
             migratedOk = Boolean(syncRes?.ok);
+            if (syncRes?.ok) {
+              const migJson = await syncRes.json().catch(() => ({}));
+              if (typeof migJson?.dataVersion === 'string') {
+                workspace.dataVersion = migJson.dataVersion;
+              }
+            }
           }
         }
 
@@ -722,6 +799,7 @@ export default function App() {
         }
 
         workspaceLoadedForIdRef.current = pid;
+        dataVersionRef.current = typeof workspace.dataVersion === 'string' ? workspace.dataVersion : null;
         setCases(ensureUniqueCaseIds(serverCases));
         setUploadLogs(ensureUniqueLogIds(serverLogs));
         setEbsReports(serverEbs);
@@ -1103,11 +1181,16 @@ export default function App() {
       !log.id || currentLogs.some((l) => l.id === log.id)
         ? `upl-${uniqueToken}`
         : log.id;
+    const safePeriods = sanitizeUploadLogPeriods([
+      ...(log.dataPeriods || []),
+      ...extractPeriodsFromCases([...safeImportedCases, ...promotedCases]),
+    ]);
     const safeLog: UploadLog = {
       ...log,
       id: safeLogId,
       validCount: safeImportedCases.length + promotedCount,
       importedCaseIds: safeImportedCases.map((c) => c.id),
+      dataPeriods: safePeriods.length > 0 ? safePeriods : undefined,
     };
 
     const nextCases = [...safeImportedCases, ...workingCases];
@@ -1635,7 +1718,6 @@ export default function App() {
               setIsInputModalOpen(true);
             }}
             onDeleteCase={handleDeleteCase}
-            onClearAllCases={isAggregateMode ? undefined : handleClearAllCases}
             onToggleVerify={handleToggleVerify}
             onTogglePE={handleTogglePE}
             currentUser={effectiveUser}
@@ -1699,13 +1781,13 @@ export default function App() {
                     setIsInputModalOpen(true);
                   }
             }
-            onClearAllCases={isAggregateMode ? undefined : handleClearAllCases}
+            onClearAllCases={canBulkClearData ? handleClearAllCases : undefined}
             onDeleteLog={(log) => {
               if (!guardAggregateWrite()) return;
               setLogToDelete(log);
               setDeleteAssociatedCases(true);
             }}
-            onClearAllLogs={isAggregateMode ? undefined : handleClearAllLogs}
+            onClearAllLogs={canBulkClearData ? handleClearAllLogs : undefined}
             onAddEbsReport={handleAddEbsReport}
             onUpdateEbsReport={handleUpdateEbsReport}
             onDeleteEbsReport={handleDeleteEbsReport}
@@ -1738,6 +1820,25 @@ export default function App() {
               <div>
                 <span className="text-slate-500">Nama Berkas:</span>{' '}
                 <strong className="text-slate-900">{logToDelete.fileName}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500">Periode Data:</span>{' '}
+                {(() => {
+                  const delPeriods = resolveUploadLogPeriods(logToDelete, buildCasePeriodMap(cases));
+                  const delAlert = resolveUploadLogAlertInfo(logToDelete, buildCaseAlertMap(cases));
+                  const colorClass =
+                    delAlert.kind === 'alert'
+                      ? 'text-rose-700'
+                      : delAlert.kind === 'mixed'
+                      ? 'text-amber-700'
+                      : 'text-teal-800';
+                  return (
+                    <strong className={`font-mono ${colorClass}`}>
+                      {formatUploadLogPeriods(delPeriods)}
+                      {delAlert.kind === 'alert' ? ' • Alert' : delAlert.kind === 'mixed' ? ` • +${delAlert.alertCount} Alert` : ''}
+                    </strong>
+                  );
+                })()}
               </div>
               <div>
                 <span className="text-slate-500">Waktu Impor:</span>{' '}
@@ -1885,7 +1986,7 @@ export default function App() {
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div>
-            <strong>SIGAP SKDR · {getFormalUnitName(effectiveUser.unit)}</strong> &bull; Sistem Informasi Gerakan Cepat Analisis Kewaspadaan Dini dan Respon
+            <strong>SIAGA · {getFormalUnitName(effectiveUser.unit)}</strong> &bull; Sistem Informasi dan Analisis Pencegahan Penyakit
             {(effectiveUser.kecamatan || effectiveUser.kabupaten || effectiveUser.provinsi) && (
               <div className="text-[11px] mt-0.5" style={{ color: navMuted }}>
                 {[

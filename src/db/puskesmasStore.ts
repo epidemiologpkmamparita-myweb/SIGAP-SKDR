@@ -13,6 +13,7 @@ import {
   users,
 } from './schema.ts';
 import { VILLAGES_AMPARITA } from '../data/initialSkdrData.ts';
+import { sanitizeUploadLogPeriods } from '../utils/uploadLogPeriod.ts';
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -636,7 +637,19 @@ export async function getTenantWorkspaceData(
   try {
     return await withDbRetry(async () => {
     const unitRows = await db
-      .select()
+      .select({
+        id: puskesmasUnits.id,
+        code: puskesmasUnits.code,
+        name: puskesmasUnits.name,
+        kecamatan: puskesmasUnits.kecamatan,
+        kabupaten: puskesmasUnits.kabupaten,
+        provinsi: puskesmasUnits.provinsi,
+        phone: puskesmasUnits.phone,
+        kopImageData: puskesmasUnits.kopImageData,
+        villagesJson: puskesmasUnits.villagesJson,
+        diseasesJson: puskesmasUnits.diseasesJson,
+        versionMs: sql<string>`floor(extract(epoch from coalesce(${puskesmasUnits.updatedAt}, now())) * 1000)::bigint::text`,
+      })
       .from(puskesmasUnits)
       .where(eq(puskesmasUnits.id, puskesmasId))
       .limit(1);
@@ -753,9 +766,11 @@ export async function getTenantWorkspaceData(
         uploadedBy: l.uploadedBy,
         status: l.status,
         importedCaseIds: Array.isArray(l.importedCaseIds) ? l.importedCaseIds : undefined,
+        dataPeriods: sanitizeUploadLogPeriods(l.dataPeriods),
       })),
       ebsReports: ebsRows.map((r) => r.payload),
       notifications: mappedNotifs,
+      dataVersion: unit.versionMs || null,
     };
     });
   } catch (error) {
@@ -858,6 +873,7 @@ export async function getAggregateWorkspaceData() {
         uploadedBy: l.uploadedBy,
         status: l.status,
         importedCaseIds: Array.isArray(l.importedCaseIds) ? l.importedCaseIds : undefined,
+        dataPeriods: sanitizeUploadLogPeriods(l.dataPeriods),
         sourceUnitId: l.puskesmasId,
         sourceUnitName: unitNameMap.get(l.puskesmasId) || l.puskesmasId,
       }));
@@ -926,10 +942,40 @@ export async function syncTenantWorkspaceData(
     villagesJson?: any;
     diseasesJson?: any;
     kopImageData?: string | null;
+    baseVersion?: string | null;
   }
 ) {
   try {
+    let nextVersionMs: string | null = null;
+    const hasRecordMutation =
+      Array.isArray(payload.cases) ||
+      Array.isArray(payload.uploadLogs) ||
+      Array.isArray(payload.ebsReports);
+
     await db.transaction(async (tx) => {
+      // Atomic row lock per unit so two officers using the same unit cannot race and silently overwrite each other.
+      const locked = await tx.execute(
+        sql`SELECT floor(extract(epoch from coalesce(updated_at, now())) * 1000)::bigint::text AS version_ms FROM puskesmas_units WHERE id = ${puskesmasId} FOR UPDATE`
+      );
+      const currentVersionMs = String((locked.rows?.[0] as any)?.version_ms || '').trim() || null;
+      nextVersionMs = currentVersionMs;
+
+      if (
+        hasRecordMutation &&
+        typeof payload.baseVersion === 'string' &&
+        payload.baseVersion.trim() &&
+        currentVersionMs &&
+        payload.baseVersion.trim() !== currentVersionMs
+      ) {
+        const conflictErr: any = new Error(
+          'Data unit ini baru saja diperbarui oleh petugas lain. Halaman akan memuat ulang data terbaru agar tidak saling menimpa.'
+        );
+        conflictErr.statusCode = 409;
+        conflictErr.conflict = true;
+        conflictErr.currentVersion = currentVersionMs;
+        throw conflictErr;
+      }
+
       if (Array.isArray(payload.cases)) {
         await tx.delete(skdrCases).where(eq(skdrCases.puskesmasId, puskesmasId));
         if (payload.cases.length > 0) {
@@ -966,6 +1012,10 @@ export async function syncTenantWorkspaceData(
             uploadedBy: String(l?.uploadedBy || 'Petugas'),
             status: String(l?.status || 'Success'),
             importedCaseIds: Array.isArray(l?.importedCaseIds) ? l.importedCaseIds : null,
+            dataPeriods: (() => {
+              const sanitized = sanitizeUploadLogPeriods(l?.dataPeriods);
+              return sanitized.length > 0 ? sanitized : null;
+            })(),
           }));
           for (let i = 0; i < rows.length; i += 200) {
             await tx.insert(uploadLogs).values(rows.slice(i, i + 200)).onConflictDoNothing();
@@ -1018,19 +1068,31 @@ export async function syncTenantWorkspaceData(
         unitUpdates.kopImageData =
           typeof payload.kopImageData === 'string' ? payload.kopImageData : null;
       }
-      if (Object.keys(unitUpdates).length > 0) {
-        unitUpdates.updatedAt = new Date();
-        await tx
+      if (Object.keys(unitUpdates).length > 0 || hasRecordMutation) {
+        // Guarantee strictly monotonic version bump even for sub-millisecond sequential writes,
+        // and read versionMs back via PostgreSQL SQL so timezone settings never cause drift.
+        const currentMsNum = currentVersionMs ? Number(currentVersionMs) : 0;
+        const bumpedDate = new Date(Math.max(Date.now(), currentMsNum + 1));
+        unitUpdates.updatedAt = bumpedDate;
+        const updatedUnitRows = await tx
           .update(puskesmasUnits)
           .set(unitUpdates)
-          .where(eq(puskesmasUnits.id, puskesmasId));
+          .where(eq(puskesmasUnits.id, puskesmasId))
+          .returning({
+            versionMs: sql<string>`floor(extract(epoch from coalesce(${puskesmasUnits.updatedAt}, now())) * 1000)::bigint::text`,
+          });
+        nextVersionMs = updatedUnitRows[0]?.versionMs || String(bumpedDate.getTime());
       }
     });
 
     return {
       lastUpdated: new Date().toISOString(),
+      dataVersion: nextVersionMs,
     };
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.statusCode === 409 && error?.conflict) {
+      throw error;
+    }
     console.error('Failed syncing tenant workspace:', error);
     throw new Error('Failed syncing data to database. Please try again later.', { cause: error });
   }
